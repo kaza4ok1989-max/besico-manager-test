@@ -412,6 +412,8 @@
     .reminderItem.none { border-left:6px solid #64748b; }
     .reminderHint { color:#475569; font-size:13px; }
     .priceBadge { display:inline-block; padding:3px 7px; border-radius:6px; font-size:12px; font-weight:bold; }
+    .priceBadge.ready { color:#92400e; background:#fef3c7; }
+    .priceBadge.pending { color:#991b1b !important; background:#fee2e2 !important; }
     .priceBadge.done { color:#166534; background:#dcfce7; }
     .priceBadge.pending { color:#92400e; background:#fef3c7; }
     .priceInfo { padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; margin:10px 0; }
@@ -546,7 +548,7 @@
       placeholder="VIN oder Fahrzeugnummer suchen"
     >
 
-    <select id="preisFilter" aria-label="Preisstatus filtern"><option value="">Alle Preisstatus</option><option value="done">Preis aktualisiert</option><option value="pending">Preis prüfen</option></select>
+    <select id="preisFilter" aria-label="Preisstatus filtern"><option value="">Alle Preisstatus</option><option value="ready">Preisschild erstellt · noch anbringen</option><option value="done">Preisschild angebracht</option><option value="pending">Preis prüfen</option></select>
 
     <select id="fahrzeugartFilter" aria-label="Fahrzeugart filtern"><option value="">Alle Fahrzeugarten</option><option value="Neuwagen">Neuwagen</option><option value="Tageszulassung">Tageszulassung</option><option value="Gebrauchtwagen">Gebrauchtwagen</option><option value="unassigned">Nicht zugeordnet</option></select>
 
@@ -842,9 +844,10 @@
   <div id="priceInfo" class="priceInfo">
     <strong>Preisstatus</strong>
     <div id="priceStatusText" style="margin:7px 0">Preis prüfen</div>
-    <button id="priceMarkButton" type="button" class="primaryButton fullButton">✓ Preis aktualisiert</button>
+    <button id="priceMarkButton" type="button" class="primaryButton fullButton">✓ Preisschild erstellt</button>
+    <button id="priceHangButton" type="button" class="primaryButton fullButton">✓ Preisschild angebracht</button>
     <button id="priceResetButton" type="button" class="fullButton">↺ Wieder als „Preis prüfen“ markieren</button>
-    <small>Manuelle Bestätigung. Der Preis auf Mobile.de wird nicht automatisch geprüft.</small>
+    <small>Manuelle Bestätigung: zuerst erstellen, dann am Fahrzeug anbringen. Mobile.de wird nicht automatisch geprüft.</small>
   </div>
 
   <button
@@ -1396,6 +1399,7 @@
 
           if (updatedSelected) {
             selectedCar = updatedSelected;
+            if (card.style.display !== "none") updatePricePanel(selectedCar);
           } else {
             selectedCar = null;
             card.style.display = "none";
@@ -1936,7 +1940,7 @@
         const state = batteryStateFromRecords(records);
         const row = {
           "Standort":branchName(car.branch_id ?? 1), "VIN (vollständig)":car.vin_full || "", "VIN (letzte 5)":car.vin5 || "",
-          "Fahrzeugnummer":car.fahrnummer || "", "Modell":car.model || "", "Fahrzeugart":fahrzeugartName(car), "Preisstatus":priceLabel(car), "Preis aktualisiert am":priceDate(car), "Farbe":car.color || "",
+          "Fahrzeugnummer":car.fahrnummer || "", "Modell":car.model || "", "Fahrzeugart":fahrzeugartName(car), "Preisstatus":priceLabel(car), "Preisschild erstellt am":priceDate(car), "Preisschild angebracht am":hangDate(car), "Farbe":car.color || "",
           "Fahrzeugstatus":excelYard(car.yard_status), "Letzte Prüfung":excelDate(last?.checked_at),
           "Nächste Prüfung":excelDate(state.next || last?.next_check_at),
           "Letzte Ruhespannung (V)":last?.resting_voltage ?? "", "Letztes Testergebnis":last?.tester_result || "",
@@ -1959,9 +1963,9 @@
       }
       const wb = XLSX.utils.book_new();
       const add = (name, rows, keys) => XLSX.utils.book_append_sheet(wb,excelSheet(rows,keys),name);
-      add("Fahrzeugübersicht",overview,["Standort","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Fahrzeugart","Preisstatus","Preis aktualisiert am","Farbe","Fahrzeugstatus","Letzte Prüfung","Nächste Prüfung","Letzte Ruhespannung (V)","Letztes Testergebnis","Batteriestatus","Anzahl Einträge"]);
+      add("Fahrzeugübersicht",overview,["Standort","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Fahrzeugart","Preisstatus","Preisschild erstellt am","Preisschild angebracht am","Farbe","Fahrzeugstatus","Letzte Prüfung","Nächste Prüfung","Letzte Ruhespannung (V)","Letztes Testergebnis","Batteriestatus","Anzahl Einträge"]);
       add("Batteriehistorie",history,["Eintrag-ID","Standort bei Vorgang","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Fahrzeugart","Fahrzeugstatus","Datum","Vorgang","Ruhespannung (V)","Testergebnis","Nächste Prüfung","Notizen","Eintragsstatus","Stornogrund"]);
-      add("Fällige Prüfungen",due,["Standort","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Fahrzeugart","Preisstatus","Preis aktualisiert am","Farbe","Fahrzeugstatus","Letzte Prüfung","Nächste Prüfung","Letzte Ruhespannung (V)","Letztes Testergebnis","Batteriestatus","Anzahl Einträge"]);
+      add("Fällige Prüfungen",due,["Standort","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Fahrzeugart","Preisstatus","Preisschild erstellt am","Preisschild angebracht am","Farbe","Fahrzeugstatus","Letzte Prüfung","Nächste Prüfung","Letzte Ruhespannung (V)","Letztes Testergebnis","Batteriestatus","Anzahl Einträge"]);
       const auditExport = auditRows.map(a => ({
         "Protokoll-ID":a.id, "Eintrag-ID":a.battery_check_id,
         "Änderungszeitpunkt":a.changed_at || "", "Bearbeiter-ID":a.changed_by || "",
@@ -2141,52 +2145,66 @@
 
   const fahrzeugartName = car => car.fahrzeugart || "Nicht zugeordnet";
   const priceDone = car => Boolean(car.preis_aktualisiert_am);
-  const priceLabel = car => priceDone(car) ? "Preis aktualisiert" : "Preis prüfen";
+  const priceHung = car => priceDone(car) && Boolean(car.preisschild_angebracht_am);
+  const priceLabel = car => priceHung(car) ? "Preisschild angebracht" : priceDone(car) ? "Preisschild erstellt" : "Preis prüfen";
   const priceDate = car => car.preis_aktualisiert_am ? new Date(car.preis_aktualisiert_am).toLocaleString("de-DE") : "—";
+  const hangDate = car => car.preisschild_angebracht_am ? new Date(car.preisschild_angebracht_am).toLocaleString("de-DE") : "—";
   function priceBadge(car) {
     const span = document.createElement("span");
-    span.className = "priceBadge " + (priceDone(car) ? "done" : "pending");
-    span.textContent = priceLabel(car) + (priceDone(car) ? " · " + priceDate(car) : "");
+    span.className = "priceBadge " + (priceHung(car) ? "done" : priceDone(car) ? "ready" : "pending");
+    span.textContent = priceLabel(car) + (priceHung(car) ? " · " + hangDate(car) : priceDone(car) ? " · " + priceDate(car) : "");
     return span;
   }
   function updatePricePanel(car) {
     $("priceStatusText").replaceChildren(priceBadge(car));
-    $("priceMarkButton").style.display = isAdmin() ? "block" : "none";
+    const details = document.createElement("div");
+    details.style.cssText = "font-size:13px;white-space:pre-line;margin-top:8px";
+    details.textContent = "Erstellt: " + priceDate(car) + "\nAngebracht: " + hangDate(car);
+    $("priceStatusText").appendChild(details);
+    $("priceMarkButton").style.display = isAdmin() && !priceDone(car) ? "block" : "none";
+    $("priceHangButton").style.display = isAdmin() && priceDone(car) && !priceHung(car) ? "block" : "none";
     $("priceResetButton").style.display = isAdmin() && priceDone(car) ? "block" : "none";
   }
-  async function setPriceChecked(checked) {
+  async function setPriceChecked(action) {
     if (!isAdmin() || !selectedCar || savingInProgress) return;
-    const carId = selectedCar.id;
-    const timestamp = checked ? new Date().toISOString() : null;
+    const current = selectedCar;
+    if (action === "hang" && (!priceDone(current) || priceHung(current))) return;
+    if (action === "create" && priceDone(current)) return;
+    if (action === "reset" && !confirm("Beide Preisschild-Status zurücksetzen?")) return;
+    const timestamp = new Date().toISOString();
+    const patch = action === "hang" ? {preisschild_angebracht_am:timestamp} : {preis_aktualisiert_am:action === "create" ? timestamp : null,preisschild_angebracht_am:null};
+    const match = current.preis_aktualisiert_am ? "eq." + encodeURIComponent(current.preis_aktualisiert_am) : "is.null";
+    const matchHang = current.preisschild_angebracht_am ? "eq." + encodeURIComponent(current.preisschild_angebracht_am) : "is.null";
     savingInProgress = true;
-    $("priceMarkButton").disabled = true;
-    $("priceResetButton").disabled = true;
+    const buttons = ["priceMarkButton","priceHangButton","priceResetButton"];
+    buttons.forEach(id => $(id).disabled = true);
     try {
-      await apiRequest(`cars?id=eq.${carId}`, {
-        method:"PATCH", headers:{Prefer:"return=minimal"},
-        body:JSON.stringify({preis_aktualisiert_am:timestamp})
+      await apiRequest(`cars?id=eq.${current.id}&preis_aktualisiert_am=${match}&preisschild_angebracht_am=${matchHang}`, {
+        method:"PATCH", headers:{Prefer:"return=minimal"}, body:JSON.stringify(patch)
       });
-      const car = cars.find(c => Number(c.id) === Number(carId));
-      if (car) car.preis_aktualisiert_am = timestamp;
-      if (selectedCar && Number(selectedCar.id) === Number(carId)) {
-        selectedCar.preis_aktualisiert_am = timestamp;
-        updatePricePanel(selectedCar);
-      }
+      const response = await apiRequest(`cars?id=eq.${current.id}&select=*`);
+      const rows = await response.json();
+      const saved = rows[0];
+      if (!saved) throw new Error("Fahrzeug nicht gefunden");
+      const car = cars.find(c => Number(c.id) === Number(current.id));
+      if (car) Object.assign(car,saved);
+      if (selectedCar && Number(selectedCar.id) === Number(current.id)) { Object.assign(selectedCar,saved); updatePricePanel(selectedCar); }
       lastCarsSnapshot = "";
       renderCars();
-      setStatus(checked ? "Preisaktualisierung bestätigt." : "Preis zur Prüfung markiert.");
+      const success = action === "hang" ? priceHung(saved) : action === "create" ? priceDone(saved) : !priceDone(saved) && !saved.preisschild_angebracht_am;
+      setStatus(success ? "Preisschild-Status gespeichert." : "Status wurde zwischenzeitlich geändert. Bitte erneut prüfen.");
     } catch(error) {
       console.error("Preisstatus speichern:",error);
-      alert("Preisstatus konnte nicht gespeichert werden. Bitte Datenbankrechte prüfen.");
+      alert("Preisstatus konnte nicht bestätigt werden. Bitte Datenbank und aktuellen Status prüfen.");
     } finally {
       savingInProgress = false;
-      $("priceMarkButton").disabled = false;
-      $("priceResetButton").disabled = false;
+      buttons.forEach(id => $(id).disabled = false);
       await loadCars(true);
     }
   }
-  $("priceMarkButton").addEventListener("click", () => setPriceChecked(true));
-  $("priceResetButton").addEventListener("click", () => setPriceChecked(false));
+  $("priceMarkButton").addEventListener("click", () => setPriceChecked("create"));
+  $("priceHangButton").addEventListener("click", () => setPriceChecked("hang"));
+  $("priceResetButton").addEventListener("click", () => setPriceChecked("reset"));
 
   function carMatches(car) {
     const q = $("search").value.trim().toLowerCase();
@@ -2203,7 +2221,8 @@
     if (q && !text.includes(q)) return false;
 
     const pf = $("preisFilter").value;
-    if (pf === "done" && !priceDone(car)) return false;
+    if (pf === "done" && !priceHung(car)) return false;
+    if (pf === "ready" && (!priceDone(car) || priceHung(car))) return false;
     if (pf === "pending" && priceDone(car)) return false;
     const artFilter = $("fahrzeugartFilter").value;
     if (artFilter && (artFilter === "unassigned" ? Boolean(car.fahrzeugart) : car.fahrzeugart !== artFilter)) return false;
@@ -2343,7 +2362,7 @@
         car.vin5 || "",
         car.fahrnummer || "",
         fahrzeugartName(car),
-        priceLabel(car) + (priceDone(car) ? " (" + priceDate(car) + ")" : "")
+        priceLabel(car) + (priceHung(car) ? " (" + hangDate(car) + ")" : priceDone(car) ? " (" + priceDate(car) + ")" : "")
       ].filter(Boolean).join(" · ");
 
       if (!carMatches(car)) {
