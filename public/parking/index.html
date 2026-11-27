@@ -411,6 +411,12 @@
     .reminderItem.ok { border-left:6px solid #16a34a; }
     .reminderItem.none { border-left:6px solid #64748b; }
     .reminderHint { color:#475569; font-size:13px; }
+    .priceBadge { display:inline-block; padding:3px 7px; border-radius:6px; font-size:12px; font-weight:bold; }
+    .priceBadge.ready { color:#92400e; background:#fef3c7; }
+    .priceBadge.pending { color:#991b1b !important; background:#fee2e2 !important; }
+    .priceBadge.done { color:#166534; background:#dcfce7; }
+    .priceBadge.pending { color:#92400e; background:#fef3c7; }
+    .priceInfo { padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; margin:10px 0; }
     .archiveItem { display:block; width:100%; margin:5px 0; text-align:left; background:white; }
     .panel {
       display: none;
@@ -544,6 +550,10 @@
       placeholder="VIN oder Fahrzeugnummer suchen"
     >
 
+    <select id="preisFilter" aria-label="Preisstatus filtern"><option value="">Alle Preisstatus</option><option value="ready">Preisschild erstellt · noch anbringen</option><option value="done">Preisschild angebracht</option><option value="pending">Preis prüfen</option></select>
+
+    <select id="fahrzeugartFilter" aria-label="Fahrzeugart filtern"><option value="">Alle Fahrzeugarten</option><option value="Neuwagen">Neuwagen</option><option value="Tageszulassung">Tageszulassung</option><option value="Gebrauchtwagen">Gebrauchtwagen</option><option value="unassigned">Nicht zugeordnet</option></select>
+
     <select id="modelFilter">
       <option value="">Alle Modelle</option>
       <option value="Ford Puma">Ford Puma</option>
@@ -559,6 +569,15 @@
       <option value="Ford Kuga">Ford Kuga</option>
       <option value="Ford Capri">Ford Capri</option>
       <option value="Ford Focus">Ford Focus</option>
+      <option value="Ford Fiesta">Ford Fiesta</option>
+      <option value="Ford Mondeo">Ford Mondeo</option>
+      <option value="Ford EcoSport">Ford EcoSport</option>
+      <option value="Ford Edge">Ford Edge</option>
+      <option value="Ford Explorer">Ford Explorer</option>
+      <option value="Ford Mustang">Ford Mustang</option>
+      <option value="Ford Mustang Mach-E">Ford Mustang Mach-E</option>
+      <option value="Ford S-MAX">Ford S-MAX</option>
+      <option value="Ford Galaxy">Ford Galaxy</option>
       <option value="Opel">Opel</option>
       <option value="Škoda">Škoda</option>
     </select>
@@ -587,7 +606,9 @@
     <button id="remindersButton" type="button" style="display:none">🔔 Batterie-Erinnerungen</button>
     <button id="externalBatteryButton" type="button" style="display:none">🔋 Ladung ohne Parkplatz</button>
     <button id="archiveButton" type="button" style="display:none">Archiv</button>
+    <button id="manualRefreshButton" type="button">↻ Aktualisieren</button>
     <button id="excelExportButton" type="button" style="display:none">📥 Excel exportieren</button>
+    <button id="excelImportButton" type="button" style="display:none">📤 Excel importieren</button>
     <button id="addCarButton" type="button">
       + Fahrzeug hinzufügen
     </button>
@@ -624,8 +645,21 @@
   </div>
   <div id="chemnitzPhotoWrap" style="display:none;margin-bottom:12px"><img src="./chemnitz_karte.png" alt="FordStore Chemnitz" style="display:block;width:100%;height:auto;border-radius:10px;border:1px solid #cbd5e1"></div>
   <div id="branchList"></div>
+  <section id="offsiteSection" style="display:none;margin-top:14px;background:white;border:1px solid #cbd5e1;border-radius:10px;padding:12px"><h3 id="offsiteTitle">Fahrzeuge ohne Parkplatz</h3><p id="offsiteMessage" style="font-size:13px;color:#475569"></p><button id="offsiteResetFilters" type="button" style="display:none;margin-bottom:8px">Filter zurücksetzen</button><div id="offsiteList"></div></section>
 </main>
 
+<!-- EXCEL IMPORT -->
+<div id="excelImportPanel" class="panel" style="top:35px;max-width:780px;width:calc(100% - 20px)">
+  <button id="closeExcelImport" class="closeButton" type="button">×</button>
+  <h2>Excel Import · Fahrzeuge ohne Parkplatz</h2>
+  <div class="formRow"><label for="excelImportBranch">Zielstandort</label><select id="excelImportBranch"></select></div>
+  <div class="formRow"><label for="excelImportFile">Excel- oder CSV-Datei (.xlsx, .xls, .csv)</label><input id="excelImportFile" type="file" accept=".xlsx,.xls,.csv,text/csv" style="width:100%"></div>
+  <p style="font-size:13px;color:#475569">Nur neue Fahrzeuge. Keine Kartenposition, keine Änderung vorhandener Fahrzeuge. VIN und Fahrzeugnummer werden über alle Standorte einschließlich Archiv geprüft. Fahrzeugart bleibt ohne Angabe im Excel unzugeordnet.</p>
+  <button id="excelImportPreview" class="primaryButton fullButton" type="button">Datei prüfen · Vorschau</button>
+  <div id="excelImportSummary" style="white-space:pre-wrap;font-size:14px;margin:10px 0" aria-live="polite"></div>
+  <div id="excelImportRows" style="max-height:35vh;overflow:auto;font-size:12px"></div>
+  <button id="excelImportConfirm" class="primaryButton fullButton" type="button" disabled>Neue Fahrzeuge importieren</button>
+</div>
 <!-- ВХОД АДМИНИСТРАТОРА -->
 <div id="loginPanel" class="panel">
   <button id="closeLogin" class="closeButton" type="button">×</button>
@@ -689,10 +723,21 @@
       <option value="Ford Kuga">Ford Kuga</option>
       <option value="Ford Capri">Ford Capri</option>
       <option value="Ford Focus">Ford Focus</option>
+      <option value="Ford Fiesta">Ford Fiesta</option>
+      <option value="Ford Mondeo">Ford Mondeo</option>
+      <option value="Ford EcoSport">Ford EcoSport</option>
+      <option value="Ford Edge">Ford Edge</option>
+      <option value="Ford Explorer">Ford Explorer</option>
+      <option value="Ford Mustang">Ford Mustang</option>
+      <option value="Ford Mustang Mach-E">Ford Mustang Mach-E</option>
+      <option value="Ford S-MAX">Ford S-MAX</option>
+      <option value="Ford Galaxy">Ford Galaxy</option>
       <option value="Opel">Opel</option>
       <option value="Škoda">Škoda</option>
     </select>
   </div>
+
+  <div class="formRow"><label for="newFahrzeugart">Fahrzeugart</label><select id="newFahrzeugart" required><option value="">Bitte auswählen</option><option value="Neuwagen">Neuwagen</option><option value="Tageszulassung">Tageszulassung</option><option value="Gebrauchtwagen">Gebrauchtwagen</option></select></div>
 
   <div class="formRow">
     <label for="newColor">Farbe</label>
@@ -714,6 +759,7 @@
     <input id="newMobileUrl" type="url" placeholder="https://...">
   </div>
 
+  <button id="saveWithoutParkingButton" class="fullButton" type="button" style="background:#e0f2fe;color:#075985;font-weight:bold">Fahrzeug ohne Parkplatz speichern</button>
   <div class="panelActions">
     <button id="cancelAddButton" type="button">Abbrechen</button>
     <button id="placeCarButton" class="primaryButton" type="button">
@@ -762,10 +808,21 @@
       <option value="Ford Kuga">Ford Kuga</option>
       <option value="Ford Capri">Ford Capri</option>
       <option value="Ford Focus">Ford Focus</option>
+      <option value="Ford Fiesta">Ford Fiesta</option>
+      <option value="Ford Mondeo">Ford Mondeo</option>
+      <option value="Ford EcoSport">Ford EcoSport</option>
+      <option value="Ford Edge">Ford Edge</option>
+      <option value="Ford Explorer">Ford Explorer</option>
+      <option value="Ford Mustang">Ford Mustang</option>
+      <option value="Ford Mustang Mach-E">Ford Mustang Mach-E</option>
+      <option value="Ford S-MAX">Ford S-MAX</option>
+      <option value="Ford Galaxy">Ford Galaxy</option>
       <option value="Opel">Opel</option>
       <option value="Škoda">Škoda</option>
     </select>
   </div>
+
+  <div class="formRow"><label for="editFahrzeugart">Fahrzeugart</label><select id="editFahrzeugart"><option value="">Nicht zugeordnet</option><option value="Neuwagen">Neuwagen</option><option value="Tageszulassung">Tageszulassung</option><option value="Gebrauchtwagen">Gebrauchtwagen</option></select></div>
 
   <div class="formRow">
     <label for="editColor">Farbe</label>
@@ -785,6 +842,15 @@
   <div class="formRow">
     <label for="editMobileUrl">Mobile.de URL</label>
     <input id="editMobileUrl" type="url" placeholder="https://...">
+  </div>
+
+  <div id="priceInfo" class="priceInfo">
+    <strong>Preisstatus</strong>
+    <div id="priceStatusText" style="margin:7px 0">Preis prüfen</div>
+    <button id="priceMarkButton" type="button" class="primaryButton fullButton">✓ Preis aktualisiert / Preisschild erstellt</button>
+    <button id="priceHangButton" type="button" class="primaryButton fullButton">✓ Preisschild angebracht</button>
+    <button id="priceResetButton" type="button" class="fullButton">↺ Wieder als „Preis prüfen“ markieren</button>
+    <small>Manuelle Bestätigung: zuerst erstellen, dann am Fahrzeug anbringen. Mobile.de wird nicht automatisch geprüft.</small>
   </div>
 
   <button
@@ -917,6 +983,7 @@
       fillBranchSelect($("branchSelect"), activeBranchId);
       fillBranchSelect($("editBranch"), activeBranchId);
       fillBranchSelect($("externalBranch"), activeBranchId);
+      fillBranchSelect($("excelImportBranch"), activeBranchId);
     } catch (error) { console.error("Standorte laden:", error); }
   }
   let cars = [];
@@ -967,6 +1034,7 @@
     loginPanel.style.display = "none";
     $("batteryPanel").style.display = "none";
     $("archivePanel").style.display = "none";
+    $("excelImportPanel").style.display = "none";
     $("externalBatteryPanel").style.display = "none";
     $("remindersPanel").style.display = "none";
   }
@@ -998,6 +1066,7 @@
     $("externalBatteryButton").style.display = admin ? "inline-block" : "none";
     $("remindersButton").style.display = admin ? "inline-block" : "none";
     $("excelExportButton").style.display = admin ? "inline-block" : "none";
+    $("excelImportButton").style.display = admin ? "inline-block" : "none";
     $("batterySummary").style.display = admin ? "flex" : "none";
     if (!admin) { externalReminderEvents = []; batteryChecks = []; batteryLoaded = false; $("batteryFilter").value = ""; $("batteryPanel").style.display = "none"; $("archivePanel").style.display = "none"; }
     renderCars();
@@ -1315,11 +1384,7 @@
     refreshInProgress = true;
 
     try {
-      const response = await apiRequest(
-        "cars?select=*&order=id.asc"
-      );
-
-      const incomingCars = await response.json();
+      const incomingCars = await fetchAllRows("cars", "id.asc");
       const snapshot = JSON.stringify(incomingCars);
 
       if (force || snapshot !== lastCarsSnapshot) {
@@ -1333,6 +1398,7 @@
 
           if (updatedSelected) {
             selectedCar = updatedSelected;
+            if (card.style.display !== "none") updatePricePanel(selectedCar);
           } else {
             selectedCar = null;
             card.style.display = "none";
@@ -1682,6 +1748,143 @@
       document.head.appendChild(script);
     });
   }
+  // Excel-Import: Vorschau und globale Dublettenprüfung (auch Archiv).
+  let importPreview = [];
+  const importKey = v => String(v ?? "").trim().toUpperCase().replace(/[\s\-]/g, "");
+  const importHeader = v => String(v ?? "").trim().toLowerCase().replace(/[^a-z0-9äöüß]/g, "");
+  const importValue = v => String(v ?? "").trim();
+  function excelModel(raw) {
+    const text = importValue(raw);
+    if (!text) return "";
+    const names = Array.from($("newModel").options).map(o => o.value);
+    const match = names.find(n => importKey(n) === importKey(text));
+    return match || text; // Modelle aus Excel nicht verlieren.
+  }
+  function excelImportClassify(rows, existing) {
+    const vins = new Set(), numbers = new Set();
+    for (const c of existing) {
+      if (c.vin_full) vins.add(importKey(c.vin_full));
+      if (c.fahrnummer) numbers.add(importKey(c.fahrnummer));
+    }
+    return rows.map(row => {
+      const vin = importKey(row.vin_full), number = importKey(row.fahrnummer);
+      let reason = "";
+      if (!vin || !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) reason = "VIN fehlt / ungültig (17 Zeichen)";
+      else if (!number) reason = "Fahrzeugnummer fehlt";
+      else if (vins.has(vin)) reason = "VIN bereits vorhanden / doppelt";
+      else if (numbers.has(number)) reason = "Fahrzeugnummer bereits vorhanden / doppelt";
+      else if (!row.model) reason = "Modell fehlt";
+      if (!reason) { vins.add(vin); numbers.add(number); }
+      return {...row, reason};
+    });
+  }
+  function renderImportPreview() {
+    const ok = importPreview.filter(r => !r.reason).length;
+    const skipped = importPreview.length - ok;
+    $("excelImportSummary").textContent = `${importPreview.length} Zeilen · ${ok} neue Fahrzeuge · ${skipped} übersprungen / zu prüfen`;
+    const host = $("excelImportRows"); host.replaceChildren();
+    for (const [i,r] of importPreview.entries()) {
+      const div = document.createElement("div");
+      div.style.cssText = "padding:7px;border-bottom:1px solid #ddd";
+      div.textContent = `${i+1}. ${r.fahrnummer} · ${r.vin_full} · ${r.model} · ${r.reason || "✓ Neu"}`;
+      if (r.reason) div.style.color = "#b45309";
+      host.appendChild(div);
+    }
+    $("excelImportConfirm").disabled = !ok;
+  }
+  $("excelImportButton").addEventListener("click", () => {
+    if (!isAdmin()) return;
+    closePanels(); importPreview = [];
+    fillBranchSelect($("excelImportBranch"), activeBranchId);
+    $("excelImportFile").value = "";
+    $("excelImportRows").replaceChildren();
+    $("excelImportSummary").textContent = "";
+    $("excelImportConfirm").disabled = true;
+    $("excelImportPanel").style.display = "block";
+  });
+  $("closeExcelImport").addEventListener("click", () => $("excelImportPanel").style.display = "none");
+  $("excelImportFile").addEventListener("change", () => { importPreview=[]; $("excelImportConfirm").disabled=true; $("excelImportSummary").textContent="Bitte Vorschau erneut prüfen."; });
+  $("excelImportBranch").addEventListener("change", () => { $("excelImportConfirm").disabled=true; $("excelImportSummary").textContent="Bitte Vorschau erneut prüfen."; });
+  $("excelImportPreview").addEventListener("click", async () => {
+    if (!isAdmin()) return;
+    const file = $("excelImportFile").files?.[0];
+    if (!file) return alert("Bitte Excel- oder CSV-Datei auswählen.");
+    const button = $("excelImportPreview"); button.disabled = true;
+    $("excelImportConfirm").disabled = true;
+    $("excelImportSummary").textContent = "Datei wird geprüft...";
+    try {
+      await loadExcelLibrary();
+      const wb = XLSX.read(await file.arrayBuffer(), {type:"array", cellDates:false, codepage:65001});
+      let parsed = null;
+      for (const sheetName of wb.SheetNames) {
+        const grid = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], {header:1, defval:"", raw:false});
+        const idx = grid.findIndex(row => row.some(c => ["fahrgestellnummerfin","fahrgestellnummer","vin","vinfull","vollständigevin"].includes(importHeader(c))) && row.some(c => ["kennnummer","fahrzeugnummer","fahrnummer","angebotsnummer"].includes(importHeader(c))));
+        if (idx < 0) continue;
+        const headers = grid[idx].map(importHeader);
+        const find = (...names) => headers.findIndex(h => names.includes(h));
+        const vinIdx = find("fahrgestellnummerfin","fahrgestellnummer","vin","vinfull","vollständigevin");
+        const numIdx = find("kennnummer","fahrzeugnummer","fahrnummer","angebotsnummer");
+        const modelIdx = find("automarkemodell","modell","model","fahrzeugmodell","herstellerzusatz");
+        const artIdx = find("fahrzeugart");
+        const colorIdx = find("farbeaussen","farbe","color");
+        const branchIdx = find("standort");
+        const colors = {weiss:"White",weiß:"White",white:"White",schwarz:"Black",black:"Black",rot:"Red",red:"Red",orange:"Orange",gelb:"Yellow",yellow:"Yellow",grün:"Green",gruen:"Green",green:"Green",blau:"Blue",blue:"Blue",grau:"Gray",gray:"Gray",grey:"Gray",silber:"Silver",silver:"Silver"};
+        const raw = grid.slice(idx+1).filter(r => r.some(c => importValue(c))).map(r => {
+          const vin = importKey(r[vinIdx]);
+          const art = artIdx < 0 ? "" : importValue(r[artIdx]);
+          const rawColor = colorIdx < 0 ? "" : importValue(r[colorIdx]).toLowerCase();
+          const color = Object.entries(colors).find(([name]) => rawColor === name || rawColor.startsWith(name+" "))?.[1] || "White";
+          const sourceBranch = branchIdx < 0 ? "" : importValue(r[branchIdx]);
+          return {vin_full:vin, vin5:vin.slice(-5), fahrnummer:importValue(r[numIdx]), model:excelModel(modelIdx < 0 ? "" : r[modelIdx]), fahrzeugart:["Neuwagen","Tageszulassung","Gebrauchtwagen"].includes(art) ? art : null, color, sourceBranch};
+        });
+        parsed = raw; break;
+      }
+      if (!parsed) throw new Error("Spalten nicht gefunden. Benötigt: VIN/Fahrgestellnummer, Kennnummer/Angebotsnummer und Modell/Hersteller Zusatz.");
+      const sourceBranches = [...new Set(parsed.map(r => r.sourceBranch).filter(Boolean))];
+      if (sourceBranches.length && !confirm(`Die Datei enthält Standortangaben: ${sourceBranches.join(", ")}.\nAlle NEUEN Fahrzeuge werden dem ausgewählten Zielstandort ${branchName(Number($("excelImportBranch").value))} zugeordnet. Fortfahren?`)) return;
+      if (parsed.length > 2000) throw new Error("Maximal 2000 Fahrzeuge pro Datei.");
+      const existing = await fetchAllRows("cars","id.asc");
+      importPreview = excelImportClassify(parsed, existing);
+      renderImportPreview();
+    } catch (error) { console.error(error); $("excelImportSummary").textContent = "Fehler: " + error.message; }
+    finally { button.disabled = false; }
+  });
+  $("excelImportConfirm").addEventListener("click", async () => {
+    if (!isAdmin() || savingInProgress) return;
+    const branch = Number($("excelImportBranch").value);
+    if (!branches.some(b => Number(b.id) === branch)) return alert("Ungültiger Standort.");
+    const candidates = importPreview.filter(r => !r.reason);
+    if (!candidates.length) return;
+    if (!confirm(`${candidates.length} Fahrzeuge ohne Parkplatz nach ${branchName(branch)} importieren?`)) return;
+    savingInProgress = true;
+    const button = $("excelImportConfirm"); button.disabled = true;
+    let added = 0, skipped = 0, failed = 0;
+    try {
+      // Vor dem Schreiben erneut alle Filialen und das Archiv prüfen.
+      const existing = await fetchAllRows("cars","id.asc");
+      const rechecked = excelImportClassify(candidates,existing);
+      const seenVins = new Set(existing.map(c => importKey(c.vin_full)).filter(Boolean));
+      const seenNums = new Set(existing.map(c => importKey(c.fahrnummer)).filter(Boolean));
+      for (const row of rechecked) {
+        if (row.reason || seenVins.has(importKey(row.vin_full)) || seenNums.has(importKey(row.fahrnummer))) {skipped++;continue;}
+        try {
+          await apiRequest("cars",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({
+            vin5:row.vin5,vin_full:row.vin_full,fahrnummer:row.fahrnummer,model:row.model,
+            fahrzeugart:row.fahrzeugart,branch_id:branch,position_x:null,position_y:null,
+            yard_status:"on_site",color:row.color || "White"
+          })});
+          added++; seenVins.add(importKey(row.vin_full)); seenNums.add(importKey(row.fahrnummer));
+        } catch (error) {failed++;console.error("Import Fahrzeug:",row.fahrnummer,error);}
+        $("excelImportSummary").textContent = `Import läuft: ${added} angelegt, ${skipped} übersprungen, ${failed} Fehler`;
+      }
+      importPreview = [];
+      await loadCars(true);
+      $("excelImportSummary").textContent = `Import abgeschlossen: ${added} angelegt · ${skipped} Duplikate/übersprungen · ${failed} Fehler. Bereits vorhandene Fahrzeuge wurden nicht geändert.`;
+      if (failed) alert("Einige Fahrzeuge konnten nicht gespeichert werden. Details in Browser-Konsole.");
+    } catch(error) {console.error(error);alert("Import abgebrochen: " + error.message);}
+    finally {savingInProgress=false;button.disabled=true;}
+  });
+
   const excelDate = germanDate;
   const excelEvent = value => ({check:"Prüfung",charge:"Ladung",check_and_charge:"Prüfung und Ladung"}[value] || value || "");
   const excelYard = value => ({on_site:"Auf dem Platz",sold:"Verkauft",departed:"Abgefahren"}[value || "on_site"] || value);
@@ -1736,7 +1939,7 @@
         const state = batteryStateFromRecords(records);
         const row = {
           "Standort":branchName(car.branch_id ?? 1), "VIN (vollständig)":car.vin_full || "", "VIN (letzte 5)":car.vin5 || "",
-          "Fahrzeugnummer":car.fahrnummer || "", "Modell":car.model || "", "Farbe":car.color || "",
+          "Fahrzeugnummer":car.fahrnummer || "", "Modell":car.model || "", "Fahrzeugart":fahrzeugartName(car), "Preisstatus":priceLabel(car), "Preisschild erstellt am":priceDate(car), "Preisschild angebracht am":hangDate(car), "Farbe":car.color || "",
           "Fahrzeugstatus":excelYard(car.yard_status), "Letzte Prüfung":excelDate(last?.checked_at),
           "Nächste Prüfung":excelDate(state.next || last?.next_check_at),
           "Letzte Ruhespannung (V)":last?.resting_voltage ?? "", "Letztes Testergebnis":last?.tester_result || "",
@@ -1749,7 +1952,7 @@
         const car = carMap.get(Number(h.car_id));
         history.push({
           "Eintrag-ID":h.id, "Standort bei Vorgang":branchName(h.branch_id ?? car?.branch_id ?? 1), "VIN (vollständig)":car?.vin_full || "", "VIN (letzte 5)":car?.vin5 || "",
-          "Fahrzeugnummer":car?.fahrnummer || "", "Modell":car?.model || "",
+          "Fahrzeugnummer":car?.fahrnummer || "", "Modell":car?.model || "", "Fahrzeugart":car ? fahrzeugartName(car) : "",
           "Fahrzeugstatus":car ? excelYard(car.yard_status) : "Unbekannt",
           "Datum":excelDate(h.checked_at), "Vorgang":excelEvent(h.event_type),
           "Ruhespannung (V)":h.resting_voltage ?? "", "Testergebnis":h.tester_result || "",
@@ -1759,9 +1962,9 @@
       }
       const wb = XLSX.utils.book_new();
       const add = (name, rows, keys) => XLSX.utils.book_append_sheet(wb,excelSheet(rows,keys),name);
-      add("Fahrzeugübersicht",overview,["Standort","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Farbe","Fahrzeugstatus","Letzte Prüfung","Nächste Prüfung","Letzte Ruhespannung (V)","Letztes Testergebnis","Batteriestatus","Anzahl Einträge"]);
-      add("Batteriehistorie",history,["Eintrag-ID","Standort bei Vorgang","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Fahrzeugstatus","Datum","Vorgang","Ruhespannung (V)","Testergebnis","Nächste Prüfung","Notizen","Eintragsstatus","Stornogrund"]);
-      add("Fällige Prüfungen",due,["Standort","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Farbe","Fahrzeugstatus","Letzte Prüfung","Nächste Prüfung","Letzte Ruhespannung (V)","Letztes Testergebnis","Batteriestatus","Anzahl Einträge"]);
+      add("Fahrzeugübersicht",overview,["Standort","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Fahrzeugart","Preisstatus","Preisschild erstellt am","Preisschild angebracht am","Farbe","Fahrzeugstatus","Letzte Prüfung","Nächste Prüfung","Letzte Ruhespannung (V)","Letztes Testergebnis","Batteriestatus","Anzahl Einträge"]);
+      add("Batteriehistorie",history,["Eintrag-ID","Standort bei Vorgang","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Fahrzeugart","Fahrzeugstatus","Datum","Vorgang","Ruhespannung (V)","Testergebnis","Nächste Prüfung","Notizen","Eintragsstatus","Stornogrund"]);
+      add("Fällige Prüfungen",due,["Standort","VIN (vollständig)","VIN (letzte 5)","Fahrzeugnummer","Modell","Fahrzeugart","Preisstatus","Preisschild erstellt am","Preisschild angebracht am","Farbe","Fahrzeugstatus","Letzte Prüfung","Nächste Prüfung","Letzte Ruhespannung (V)","Letztes Testergebnis","Batteriestatus","Anzahl Einträge"]);
       const auditExport = auditRows.map(a => ({
         "Protokoll-ID":a.id, "Eintrag-ID":a.battery_check_id,
         "Änderungszeitpunkt":a.changed_at || "", "Bearbeiter-ID":a.changed_by || "",
@@ -1939,6 +2142,69 @@
     return "#ffffff";
   }
 
+  const fahrzeugartName = car => car.fahrzeugart || "Nicht zugeordnet";
+  const priceDone = car => Boolean(car.preis_aktualisiert_am);
+  const priceHung = car => priceDone(car) && Boolean(car.preisschild_angebracht_am);
+  const priceLabel = car => priceHung(car) ? "Preisschild angebracht" : priceDone(car) ? "Preisschild erstellt" : "Preis prüfen";
+  const priceDate = car => car.preis_aktualisiert_am ? new Date(car.preis_aktualisiert_am).toLocaleString("de-DE") : "—";
+  const hangDate = car => car.preisschild_angebracht_am ? new Date(car.preisschild_angebracht_am).toLocaleString("de-DE") : "—";
+  function priceBadge(car) {
+    const span = document.createElement("span");
+    span.className = "priceBadge " + (priceHung(car) ? "done" : priceDone(car) ? "ready" : "pending");
+    span.textContent = priceLabel(car) + (priceHung(car) ? " · " + hangDate(car) : priceDone(car) ? " · " + priceDate(car) : "");
+    return span;
+  }
+  function updatePricePanel(car) {
+    $("priceStatusText").replaceChildren(priceBadge(car));
+    const details = document.createElement("div");
+    details.style.cssText = "font-size:13px;white-space:pre-line;margin-top:8px";
+    details.textContent = "Erstellt: " + priceDate(car) + "\nAngebracht: " + hangDate(car);
+    $("priceStatusText").appendChild(details);
+    $("priceMarkButton").style.display = isAdmin() && !priceDone(car) ? "block" : "none";
+    $("priceHangButton").style.display = isAdmin() && priceDone(car) && !priceHung(car) ? "block" : "none";
+    $("priceResetButton").style.display = isAdmin() && priceDone(car) ? "block" : "none";
+  }
+  async function setPriceChecked(action) {
+    if (!isAdmin() || !selectedCar || savingInProgress) return;
+    const current = selectedCar;
+    if (action === "hang" && (!priceDone(current) || priceHung(current))) return;
+    if (action === "create" && priceDone(current)) return;
+    if (action === "reset" && !confirm("Beide Preisschild-Status zurücksetzen?")) return;
+    const timestamp = new Date().toISOString();
+    const patch = action === "hang" ? {preisschild_angebracht_am:timestamp} : {preis_aktualisiert_am:action === "create" ? timestamp : null,preisschild_angebracht_am:null};
+    const match = current.preis_aktualisiert_am ? "eq." + encodeURIComponent(current.preis_aktualisiert_am) : "is.null";
+    const matchHang = current.preisschild_angebracht_am ? "eq." + encodeURIComponent(current.preisschild_angebracht_am) : "is.null";
+    savingInProgress = true;
+    const buttons = ["priceMarkButton","priceHangButton","priceResetButton"];
+    buttons.forEach(id => $(id).disabled = true);
+    try {
+      await apiRequest(`cars?id=eq.${current.id}&preis_aktualisiert_am=${match}&preisschild_angebracht_am=${matchHang}`, {
+        method:"PATCH", headers:{Prefer:"return=minimal"}, body:JSON.stringify(patch)
+      });
+      const response = await apiRequest(`cars?id=eq.${current.id}&select=*`);
+      const rows = await response.json();
+      const saved = rows[0];
+      if (!saved) throw new Error("Fahrzeug nicht gefunden");
+      const car = cars.find(c => Number(c.id) === Number(current.id));
+      if (car) Object.assign(car,saved);
+      if (selectedCar && Number(selectedCar.id) === Number(current.id)) { Object.assign(selectedCar,saved); updatePricePanel(selectedCar); }
+      lastCarsSnapshot = "";
+      renderCars();
+      const success = action === "hang" ? priceHung(saved) : action === "create" ? priceDone(saved) : !priceDone(saved) && !saved.preisschild_angebracht_am;
+      setStatus(success ? "Preisschild-Status gespeichert." : "Status wurde zwischenzeitlich geändert. Bitte erneut prüfen.");
+    } catch(error) {
+      console.error("Preisstatus speichern:",error);
+      alert("Preisstatus konnte nicht bestätigt werden. Bitte Datenbank und aktuellen Status prüfen.");
+    } finally {
+      savingInProgress = false;
+      buttons.forEach(id => $(id).disabled = false);
+      await loadCars(true);
+    }
+  }
+  $("priceMarkButton").addEventListener("click", () => setPriceChecked("create"));
+  $("priceHangButton").addEventListener("click", () => setPriceChecked("hang"));
+  $("priceResetButton").addEventListener("click", () => setPriceChecked("reset"));
+
   function carMatches(car) {
     const q = $("search").value.trim().toLowerCase();
 
@@ -1946,10 +2212,19 @@
       car.vin5 || "",
       car.vin_full || "",
       car.fahrnummer || "",
-      car.model || ""
+      car.model || "",
+      fahrzeugartName(car),
+      priceLabel(car)
     ].join(" ").toLowerCase();
 
     if (q && !text.includes(q)) return false;
+
+    const pf = $("preisFilter").value;
+    if (pf === "done" && !priceHung(car)) return false;
+    if (pf === "ready" && (!priceDone(car) || priceHung(car))) return false;
+    if (pf === "pending" && priceDone(car)) return false;
+    const artFilter = $("fahrzeugartFilter").value;
+    if (artFilter && (artFilter === "unassigned" ? Boolean(car.fahrzeugart) : car.fahrzeugart !== artFilter)) return false;
 
     if (
       $("modelFilter").value &&
@@ -2037,14 +2312,15 @@
     cars.forEach(car => {
       if ((car.yard_status || "on_site") !== "on_site" || branchOf(car) !== activeBranchId) return;
       if (!isMap) {
+        if (car.position_x == null || car.position_y == null) return;
         if (!carMatches(car)) return;
         visibleCount++;
         const row = document.createElement("div"); row.className = "branchCar";
         const btn = document.createElement("button"); btn.type = "button";
-        btn.textContent = `${car.model || "Fahrzeug"} · VIN ${car.vin_full || car.vin5 || "—"}`;
+        btn.textContent = `${car.model || "Fahrzeug"} · ${fahrzeugartName(car)} · VIN ${car.vin_full || car.vin5 || "—"}`;
         const small = document.createElement("small");
         small.textContent = `${car.fahrnummer || ""} · 🔋 ${isAdmin() ? batteryState(car).label : ""}`;
-        btn.appendChild(small); btn.onclick = () => showCar(car);
+        btn.appendChild(small); btn.appendChild(priceBadge(car)); btn.onclick = () => showCar(car);
         row.appendChild(btn); $("branchList").appendChild(row);
         return;
       }
@@ -2084,7 +2360,9 @@
       marker.title = [
         car.model || "",
         car.vin5 || "",
-        car.fahrnummer || ""
+        car.fahrnummer || "",
+        fahrzeugartName(car),
+        priceLabel(car) + (priceHung(car) ? " (" + hangDate(car) + ")" : priceDone(car) ? " (" + priceDate(car) + ")" : "")
       ].filter(Boolean).join(" · ");
 
       if (!carMatches(car)) {
@@ -2106,7 +2384,33 @@
       markers.appendChild(marker);
     });
 
-    if (!isMap && !visibleCount) $("branchList").textContent = "Keine Fahrzeuge an diesem Standort.";
+    if (!isMap && !visibleCount) $("branchList").textContent = "Keine Fahrzeuge mit Kartenposition.";
+    // Fahrzeuge ohne Kartenposition bleiben sichtbar und auffindbar.
+    const allOffsite = cars.filter(car =>
+      (car.yard_status || "on_site") === "on_site" &&
+      branchOf(car) === activeBranchId &&
+      (car.position_x == null || car.position_y == null)
+    );
+    const offsite = allOffsite.filter(carMatches);
+    const offsiteSection = $("offsiteSection");
+    const offsiteList = $("offsiteList");
+    offsiteSection.style.display = "block";
+    $("offsiteTitle").textContent = `Fahrzeuge ohne Parkplatz (${offsite.length} / ${allOffsite.length})`;
+    $("offsiteMessage").textContent = !allOffsite.length ? "Keine Fahrzeuge ohne Parkplatz an diesem Standort geladen." : !offsite.length ? "Keine Treffer. Bitte Suchbegriff und Filter prüfen." : offsite.length < allOffsite.length ? "Die Liste wird durch die aktiven Filter eingeschränkt." : "";
+    $("offsiteResetFilters").style.display = offsite.length < allOffsite.length ? "inline-block" : "none";
+    offsiteList.replaceChildren();
+    for (const car of offsite) {
+      const row = document.createElement("div");
+      row.className = "branchCar";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = `${car.model || "Fahrzeug"} · ${fahrzeugartName(car)} · VIN ${car.vin_full || car.vin5 || "—"} · ${car.fahrnummer || ""}`;
+      btn.appendChild(priceBadge(car));
+      btn.addEventListener("click", () => showCar(car));
+      row.appendChild(btn);
+      offsiteList.appendChild(row);
+    }
+    visibleCount += offsite.length;
     renderBatterySummary();
     setStatus(
       visibleCount +
@@ -2339,6 +2643,8 @@
       car.fahrnummer || "";
 
     setSelectValue($("editModel"), car.model);
+    $("editFahrzeugart").value = car.fahrzeugart || "";
+    updatePricePanel(car);
     fillBranchSelect($("editBranch"), branchOf(car));
     $("editBranchRow").style.display = isAdmin() ? "block" : "none";
     setSelectValue($("editColor"), car.color);
@@ -2355,6 +2661,7 @@
       "editVinFull",
       "editFahrnummer",
       "editModel",
+      "editFahrzeugart",
       "editColor",
       "editMobileUrl"
     ].forEach(id => {
@@ -2395,6 +2702,7 @@
         $("editFahrnummer").value.trim();
 
       const model = $("editModel").value;
+      const fahrzeugart = $("editFahrzeugart").value || null;
       const color = $("editColor").value;
 
       const mobileUrl =
@@ -2427,6 +2735,7 @@
               vin_full: vinFull || null,
               fahrnummer,
               model,
+              fahrzeugart,
               color,
               mobile_url: mobileUrl,
               branch_id: Number($("editBranch").value)
@@ -2439,6 +2748,7 @@
           vin_full: vinFull || null,
           fahrnummer,
           model,
+          fahrzeugart,
           color,
           mobile_url: mobileUrl,
           branch_id: Number($("editBranch").value)
@@ -2544,6 +2854,44 @@
     }
   );
 
+  $("saveWithoutParkingButton").addEventListener("click", async () => {
+    if (!isAdmin() || savingInProgress) return;
+    const vin = $("newVin").value.trim();
+    const fahrnummer = $("newFahrnummer").value.trim();
+    const vinFull = $("newVinFull").value.trim().toUpperCase();
+    const art = $("newFahrzeugart").value;
+    if (!vin || !fahrnummer) { alert("Bitte VIN und Fahrzeugnummer eingeben."); return; }
+    if (vinFull && !/^[A-HJ-NPR-Z0-9]{17}$/.test(vinFull)) {
+      alert("Vollständige VIN muss 17 Zeichen haben."); return;
+    }
+    if (!art) { alert("Bitte Fahrzeugart auswählen."); return; }
+    savingInProgress = true;
+    $("saveWithoutParkingButton").disabled = true;
+    try {
+      const payload = {
+        vin5: vin, vin_full: vinFull || null, fahrnummer,
+        model: $("newModel").value, fahrzeugart: art,
+        color: $("newColor").value, mobile_url: $("newMobileUrl").value.trim(),
+        branch_id: activeBranchId, position_x: null, position_y: null
+      };
+      await apiRequest("cars", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(payload)
+      });
+      addPanel.style.display = "none";
+      for (const id of ["newVin","newVinFull","newFahrnummer","newMobileUrl"]) $(id).value = "";
+      await loadCars(true);
+      alert("Fahrzeug ohne Parkplatz gespeichert.");
+    } catch (error) {
+      console.error(error);
+      alert("Speichern fehlgeschlagen: " + error.message);
+    } finally {
+      savingInProgress = false;
+      $("saveWithoutParkingButton").disabled = false;
+    }
+  });
+
   $("placeCarButton").addEventListener(
     "click",
     async () => {
@@ -2563,11 +2911,13 @@
 
       const newVinFull = $("newVinFull").value.trim().toUpperCase();
       if (newVinFull && !/^[A-HJ-NPR-Z0-9]{17}$/.test(newVinFull)) { alert("Vollständige VIN muss 17 Zeichen haben."); return; }
+      if (!$("newFahrzeugart").value) { alert("Bitte Fahrzeugart auswählen."); return; }
       pendingCar = {
         vin5: vin,
         vin_full: newVinFull || null,
         fahrnummer,
         model: $("newModel").value,
+        fahrzeugart: $("newFahrzeugart").value,
         color: $("newColor").value,
         mobile_url:
           $("newMobileUrl").value.trim()
@@ -2700,6 +3050,22 @@
     "input",
     renderCars
   );
+
+  $("offsiteResetFilters").addEventListener("click", () => {
+    for (const id of ["search", "preisFilter", "fahrzeugartFilter", "modelFilter", "colorFilter", "batteryFilter"]) $(id).value = "";
+    renderCars();
+  });
+  $("fahrzeugartFilter").addEventListener("change", renderCars);
+  $("preisFilter").addEventListener("change", renderCars);
+  $("manualRefreshButton").addEventListener("click", async () => {
+    if (dragInProgress || savingInProgress || placementMode || refreshInProgress) return;
+    const button = $("manualRefreshButton");
+    button.disabled = true;
+    try {
+      await loadCars(true);
+      if (isAdmin()) { await loadBatteryChecks(); await loadExternalReminders(); }
+    } finally { button.disabled = false; }
+  });
 
   $("modelFilter").addEventListener(
     "change",
