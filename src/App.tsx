@@ -365,7 +365,7 @@ export default function App() {
         {loginError && <p role="alert" style={{ color: '#b91c1c' }}>{loginError}</p>}
         <button type="submit" disabled={signingIn || !!session} style={button}>{signingIn ? 'Bitte warten...' : 'Anmelden'}</button>
         {session && <button type="button" onClick={() => void handleLogout()} style={{ marginLeft: 12 }}>Anderes Konto</button>}
-        <a href={installHref} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 20, padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, color: '#12365a', textDecoration: 'none', fontWeight: 700 }}><Download size={19} /> App installieren</a>
+        <a href={installHref} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 18, padding: 12, borderRadius: 8, background: '#eaf2fa', color: '#12365a', fontWeight: 700, textDecoration: 'none' }}><Download size={18} /> App installieren</a>
       </form>
     </main>
   </div>;
@@ -415,7 +415,7 @@ export default function App() {
     </header>
     <div className="layout">
       <aside className="sidebar">{menu.map(({ title, icon: Icon }) => <a key={title} href={pageHref(title)} className={'nav-item' + (page === title ? ' active' : '')} aria-current={page === title ? 'page' : undefined} onClick={event => { if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); navigate(title); }} style={{ cursor: 'pointer', textDecoration: 'none', color: 'inherit', display: 'flex' }}><Icon size={20} /><span>{title}</span></a>)}
-        <a href={installHref} className="nav-item" style={{ cursor: 'pointer', textDecoration: 'none', color: '#12365a', display: 'flex', marginTop: 12, borderTop: '1px solid #dbe3ee', fontWeight: 700 }}><Download size={20} /><span>App installieren</span></a>
+        <a href={installHref} className="nav-item" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, padding: '12px 10px', borderRadius: 8, background: '#eaf2fa', color: '#12365a', fontWeight: 700, textDecoration: 'none' }}><Download size={20} /><span>App installieren</span></a>
       </aside>
       <main className="content">
         {page === 'Dashboard' && <>
@@ -571,7 +571,7 @@ export default function App() {
           <button type="button" onClick={() => setMobileMenuOpen(false)} style={{ width: 'auto', border: 0 }} aria-label="Menü schließen"><CloseIcon size={24} /></button>
         </div>
         {menu.map(({ title, icon: Icon }) => <button type="button" key={title} className={page === title ? 'active' : ''} onClick={() => navigate(title)}><Icon size={21} />{title}</button>)}
-        <button type="button" onClick={() => window.location.assign(installHref)} style={{ fontWeight: 700 }}><Download size={21} />App installieren</button>
+        <a href={installHref} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 48, padding: 12, marginTop: 8, borderRadius: 8, background: '#eaf2fa', color: '#12365a', fontWeight: 700, textDecoration: 'none' }}><Download size={21} />App installieren</a>
       </div>
     </div>}
   </div>;
