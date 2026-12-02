@@ -7,7 +7,7 @@ import LagerUebersicht from './LagerUebersicht';
 import ExcelImportExport from './ExcelImportExport';
 import Historie from './Historie';
 import Inventur from './Inventur';
-import { Search, Warehouse, FileText, History, FileSpreadsheet, LayoutDashboard, LogOut, RefreshCw, Plus, ClipboardCheck, CarFront, CalendarDays, ExternalLink, Menu as MenuIcon, X as CloseIcon } from 'lucide-react';
+import { Search, Warehouse, FileText, History, FileSpreadsheet, LayoutDashboard, LogOut, RefreshCw, Plus, ClipboardCheck, CarFront, CalendarDays, ExternalLink, Download, Menu as MenuIcon, X as CloseIcon } from 'lucide-react';
 
 const ADMIN_UID = '103ca84c-cb46-440f-a1df-b95c8b1b8e52';
 
@@ -93,6 +93,7 @@ const pageFromUrl = () => {
   return menu.some(item => item.title === requested) ? requested! : 'Dashboard';
 };
 const pageHref = (title: string) => `${import.meta.env.BASE_URL}?page=${encodeURIComponent(title)}`;
+const installHref = `${import.meta.env.BASE_URL}install.html`;
 
 // Remember the selected Reifenlager branch across page reloads (F5).
 const STANDORT_STORAGE_KEY = 'besico-reifenlager-selected-standort-id';
@@ -364,6 +365,7 @@ export default function App() {
         {loginError && <p role="alert" style={{ color: '#b91c1c' }}>{loginError}</p>}
         <button type="submit" disabled={signingIn || !!session} style={button}>{signingIn ? 'Bitte warten...' : 'Anmelden'}</button>
         {session && <button type="button" onClick={() => void handleLogout()} style={{ marginLeft: 12 }}>Anderes Konto</button>}
+        <a href={installHref} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 18, padding: 12, borderRadius: 8, background: '#eaf2fa', color: '#12365a', fontWeight: 700, textDecoration: 'none' }}><Download size={18} /> App installieren</a>
       </form>
     </main>
   </div>;
@@ -412,7 +414,9 @@ export default function App() {
       <button onClick={() => void handleLogout()} style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 8, border: '1px solid #94a3b8', background: 'transparent', color: 'inherit', cursor: 'pointer' }}><LogOut size={18} /> Abmelden</button>
     </header>
     <div className="layout">
-      <aside className="sidebar">{menu.map(({ title, icon: Icon }) => <a key={title} href={pageHref(title)} className={'nav-item' + (page === title ? ' active' : '')} aria-current={page === title ? 'page' : undefined} onClick={event => { if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); navigate(title); }} style={{ cursor: 'pointer', textDecoration: 'none', color: 'inherit', display: 'flex' }}><Icon size={20} /><span>{title}</span></a>)}</aside>
+      <aside className="sidebar">{menu.map(({ title, icon: Icon }) => <a key={title} href={pageHref(title)} className={'nav-item' + (page === title ? ' active' : '')} aria-current={page === title ? 'page' : undefined} onClick={event => { if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); navigate(title); }} style={{ cursor: 'pointer', textDecoration: 'none', color: 'inherit', display: 'flex' }}><Icon size={20} /><span>{title}</span></a>)}
+        <a href={installHref} className="nav-item" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, padding: '12px 10px', borderRadius: 8, background: '#eaf2fa', color: '#12365a', fontWeight: 700, textDecoration: 'none' }}><Download size={20} /><span>App installieren</span></a>
+      </aside>
       <main className="content">
         {page === 'Dashboard' && <>
           <div className="welcome"><h1>BESICO Manager</h1><p>Reifenlager, Parkplatz und Vorführwagenplan an einem Ort</p></div>
@@ -567,6 +571,7 @@ export default function App() {
           <button type="button" onClick={() => setMobileMenuOpen(false)} style={{ width: 'auto', border: 0 }} aria-label="Menü schließen"><CloseIcon size={24} /></button>
         </div>
         {menu.map(({ title, icon: Icon }) => <button type="button" key={title} className={page === title ? 'active' : ''} onClick={() => navigate(title)}><Icon size={21} />{title}</button>)}
+        <a href={installHref} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 48, padding: 12, marginTop: 8, borderRadius: 8, background: '#eaf2fa', color: '#12365a', fontWeight: 700, textDecoration: 'none' }}><Download size={21} />App installieren</a>
       </div>
     </div>}
   </div>;
