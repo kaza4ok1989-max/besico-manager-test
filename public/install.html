@@ -1,0 +1,281 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#102c4c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<title>BESICO Manager – Installation</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f0f4f8;
+  color: #102c4c;
+  font-family: Arial, sans-serif;
+  line-height: 1.5;
+}
+main {
+  max-width: 520px;
+  margin: 20px auto;
+  padding: 20px;
+}
+header {
+  text-align: center;
+}
+.logo {
+  width: 90px;
+  height: 90px;
+  background: #12365a;
+  color: white;
+  border-radius: 22px;
+  font-size: 55px;
+  font-weight: bold;
+  display: grid;
+  place-items: center;
+  margin: auto;
+  box-shadow: 0 5px 15px #102c4c30;
+}
+h1 {
+  font-size: 28px;
+  margin-bottom: 4px;
+}
+h2 {
+  font-size: 20px;
+}
+section {
+  background: white;
+  border: 1px solid #dce5ee;
+  border-radius: 16px;
+  padding: 22px;
+  margin: 20px 0;
+}
+button, a.primary {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  background: #102c4c;
+  color: white;
+  font-size: 17px;
+  font-weight: bold;
+  padding: 15px;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  margin: 12px 0;
+}
+#installButton {
+  background: #16803d;
+}
+select {
+  width: 100%;
+  padding: 13px;
+  border: 1px solid #aebdcc;
+  border-radius: 8px;
+  background: white;
+  color: #102c4c;
+  font-size: 16px;
+}
+li {
+  margin-bottom: 10px;
+}
+[hidden] {
+  display: none !important;
+}
+#status {
+  color: #166534;
+  font-weight: bold;
+  font-size: 14px;
+}
+footer {
+  text-align: center;
+  font-size: 13px;
+  color: #64748b;
+}
+</style>
+</head>
+
+<body>
+<main>
+
+<header>
+  <div class="logo">B</div>
+  <h1>BESICO Manager</h1>
+  <p>Ihr digitaler Arbeitsplatz</p>
+</header>
+
+<section>
+  <h2>App installieren</h2>
+
+  <label for="device">Ihr Gerät auswählen:</label>
+
+  <select id="device">
+    <option value="android">Android</option>
+    <option value="ios">iPhone / iPad</option>
+    <option value="desktop">Windows / Computer</option>
+  </select>
+
+  <button id="installButton" type="button">
+    ↓ App installieren
+  </button>
+
+  <p id="status" role="status"></p>
+
+  <div id="android">
+    <h3>Installation auf Android</h3>
+    <ol>
+      <li>Öffnen Sie diese Seite in Google Chrome.</li>
+      <li>Tippen Sie auf „App installieren“.</li>
+      <li>Falls kein Installationsfenster erscheint, öffnen Sie BESICO Manager über die Schaltfläche unten.</li>
+      <li>Öffnen Sie das Chrome-Menü (⋮).</li>
+      <li>Wählen Sie „App installieren“ oder „Zum Startbildschirm hinzufügen“.</li>
+    </ol>
+  </div>
+
+  <div id="ios" hidden>
+    <h3>Installation auf iPhone / iPad</h3>
+    <ol>
+      <li>Öffnen Sie BESICO Manager in Safari.</li>
+      <li>Tippen Sie auf das Teilen-Symbol.</li>
+      <li>Wählen Sie „Zum Home-Bildschirm“.</li>
+      <li>Bestätigen Sie mit „Hinzufügen“.</li>
+    </ol>
+  </div>
+
+  <div id="desktop" hidden>
+    <h3>Installation auf Windows</h3>
+    <ol>
+      <li>Öffnen Sie BESICO Manager in Microsoft Edge oder Google Chrome.</li>
+      <li>Öffnen Sie das Browser-Menü.</li>
+      <li>Wählen Sie die Option zur App-Installation.</li>
+      <li>Bestätigen Sie die Installation.</li>
+    </ol>
+  </div>
+
+  <a class="primary" href="./">
+    BESICO Manager öffnen
+  </a>
+
+  <p>
+    Eine Internetverbindung ist erforderlich.
+    Die App verwendet die bestehenden BESICO-Daten.
+  </p>
+</section>
+
+<section>
+  <h2>Ihre Vorteile</h2>
+  <p>✓ Direkter Zugriff vom Startbildschirm</p>
+  <p>✓ Reifenlager</p>
+  <p>✓ Parkplatz</p>
+  <p>✓ Vorführwagenplan</p>
+  <p>✓ Gemeinsame aktuelle Daten</p>
+  <p>✓ Keine zusätzliche Datenbank erforderlich</p>
+</section>
+
+<footer>
+  BESICO Manager · Interne Mitarbeiter-App
+</footer>
+
+</main>
+
+<script>
+let installPrompt = null;
+
+const device = document.getElementById("device");
+const installButton = document.getElementById("installButton");
+const status = document.getElementById("status");
+
+const isIOS =
+  /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" &&
+   navigator.maxTouchPoints > 1);
+
+const isAndroid =
+  /Android/i.test(navigator.userAgent);
+
+device.value = isIOS
+  ? "ios"
+  : isAndroid
+    ? "android"
+    : "desktop";
+
+function updateDevice() {
+  for (const id of ["android", "ios", "desktop"]) {
+    document.getElementById(id).hidden =
+      id !== device.value;
+  }
+}
+
+device.addEventListener("change", updateDevice);
+
+updateDevice();
+
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  installPrompt = event;
+});
+
+installButton.addEventListener("click", async () => {
+  if (device.value === "ios") {
+    status.textContent =
+      "Bitte folgen Sie der Safari-Anleitung unten.";
+    return;
+  }
+
+  if (!installPrompt) {
+    status.textContent =
+      "Bitte öffnen Sie BESICO Manager und verwenden Sie das Browser-Menü zur Installation.";
+    return;
+  }
+
+  try {
+    const prompt = installPrompt;
+    installPrompt = null;
+
+    await prompt.prompt();
+    const result = await prompt.userChoice;
+
+    status.textContent =
+      result.outcome === "accepted"
+        ? "Installation bestätigt."
+        : "Installation abgebrochen.";
+
+  } catch (error) {
+    status.textContent =
+      "Bitte installieren Sie die App über das Browser-Menü.";
+  }
+});
+
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  status.textContent =
+    "BESICO Manager wurde installiert.";
+});
+
+if (
+  window.matchMedia("(display-mode: standalone)").matches ||
+  navigator.standalone
+) {
+  status.textContent =
+    "BESICO Manager ist bereits im App-Modus geöffnet.";
+}
+
+if (
+  "serviceWorker" in navigator &&
+  location.protocol === "https:"
+) {
+  navigator.serviceWorker
+    .register("./sw.js", { scope: "./" })
+    .catch(error => console.error(error));
+}
+</script>
+
+</body>
+</html>
