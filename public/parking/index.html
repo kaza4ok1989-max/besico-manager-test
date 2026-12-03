@@ -654,6 +654,7 @@
     Klicke jetzt auf die gewünschte Position auf dem Parkplatz.
   </div>
 
+  <button id="cancelExistingPlacement" type="button" style="display:none;margin-bottom:8px">Abbrechen · Parkplatzzuweisung</button>
   <div id="mapWrapper">
     <div id="mapStage">
     <img
@@ -794,14 +795,14 @@
   <button id="closePrintList" class="closeButton" type="button" aria-label="Druckliste schließen">×</button>
   <h2>Druckliste · Fahrzeuge</h2>
   <p id="printListMessage" role="status"></p>
-  <div style="overflow-x:auto"><table><thead><tr><th>VIN</th><th>Vollständige VIN</th><th>Fahrzeugnummer</th><th>Entfernen</th></tr></thead><tbody id="printListRows"></tbody></table></div>
+  <div style="overflow-x:auto"><table><thead><tr><th>VIN</th><th>Vollständige VIN</th><th>Fahrzeugnummer</th><th>Modell</th><th>Entfernen</th></tr></thead><tbody id="printListRows"></tbody></table></div>
   <div class="panelActions" style="flex-wrap:wrap">
     <button id="printAddMore" type="button">Weitere Fahrzeuge auswählen</button>
     <button id="printClear" type="button">Liste leeren</button>
     <button id="printNow" class="primaryButton" type="button">Drucken</button>
   </div>
 </div>
-<div id="printSheet"><h2>BESICO · Fahrzeugliste</h2><table><colgroup><col style="width:22%"><col style="width:48%"><col style="width:30%"></colgroup><thead><tr><th>VIN</th><th>Vollständige VIN</th><th>Fahrzeugnummer</th></tr></thead><tbody id="printSheetRows"></tbody></table></div>
+<div id="printSheet"><h2>BESICO · Fahrzeugliste</h2><table><colgroup><col style="width:13%"><col style="width:36%"><col style="width:23%"><col style="width:28%"></colgroup><thead><tr><th>VIN</th><th>Vollständige VIN</th><th>Fahrzeugnummer</th><th>Modell</th></tr></thead><tbody id="printSheetRows"></tbody></table></div>
 <div id="card" class="panel">
   <button id="closeCard" class="closeButton" type="button">×</button>
   <h2 id="cardTitle">Fahrzeug</h2>
@@ -877,6 +878,8 @@
     <input id="editMobileUrl" type="url" placeholder="https://...">
   </div>
 
+  <button id="assignExistingParking" class="fullButton" type="button" style="display:none;background:#16a34a;color:white;font-weight:bold">Auf Parkplatz setzen</button>
+  <button id="removeExistingParking" class="fullButton" type="button" style="display:none;background:#fff7ed;color:#9a3412;font-weight:bold">Vom Parkplatz nehmen</button>
   <button id="printAddCar" class="fullButton" type="button" style="background:#eaf2fa;color:#12365a;font-weight:bold;display:none">+ Zur Druckliste hinzufügen</button>
   <div id="priceInfo" class="priceInfo">
     <strong>Preisstatus</strong>
@@ -1035,6 +1038,7 @@
   const printCarIds = new Set();
   let pendingCar = null;
   let placementMode = false;
+  let existingPlacement = null;
   let dragging = false;
   let dragInProgress = false;
   let savingInProgress = false;
@@ -1093,6 +1097,8 @@
 
     if (!admin) {
       placementMode = false;
+      existingPlacement = null;
+      $("cancelExistingPlacement").style.display = "none";
       pendingCar = null;
       $("placementMessage").style.display = "none";
       closePanels();
@@ -1439,7 +1445,7 @@
 
           if (updatedSelected) {
             selectedCar = updatedSelected;
-            if (card.style.display !== "none") updatePricePanel(selectedCar);
+            if (card.style.display !== "none") { updatePricePanel(selectedCar); updateParkingPositionButtons(selectedCar); }
           } else {
             selectedCar = null;
             card.style.display = "none";
@@ -2358,7 +2364,7 @@
     const selected = selectedPrintCars();
     for (const car of selected) {
       const tr = document.createElement("tr");
-      for (const value of [car.vin5, car.vin_full, car.fahrnummer]) {
+      for (const value of [car.vin5, car.vin_full, car.fahrnummer, car.model]) {
         const td = document.createElement("td"); td.textContent = value == null ? "" : String(value); tr.appendChild(td);
       }
       const td = document.createElement("td");
@@ -2406,7 +2412,7 @@
     const rows = $("printSheetRows"); rows.replaceChildren();
     for (const car of selected) {
       const tr = document.createElement("tr");
-      for (const value of [car.vin5, car.vin_full, car.fahrnummer]) {
+      for (const value of [car.vin5, car.vin_full, car.fahrnummer, car.model]) {
         const td = document.createElement("td"); td.textContent = value == null ? "" : String(value); tr.appendChild(td);
       }
       rows.appendChild(tr);
@@ -2752,9 +2758,79 @@
     }
   }
 
+  function updateParkingPositionButtons(car) {
+    const active = isAdmin() && printableCar(car);
+    const positioned = car.position_x != null && car.position_y != null;
+    const mapAvailable = branchOf(car) === 1 || branchOf(car) === 8;
+    $("assignExistingParking").style.display = active && !positioned && mapAvailable ? "block" : "none";
+    $("removeExistingParking").style.display = active && positioned ? "block" : "none";
+  }
+  function cancelExistingPlacement() {
+    if (!existingPlacement) return;
+    existingPlacement = null;
+    placementMode = false;
+    $("placementMessage").style.display = "none";
+    $("cancelExistingPlacement").style.display = "none";
+  }
+  $("cancelExistingPlacement").onclick = cancelExistingPlacement;
+  document.addEventListener("keydown", event => { if (event.key === "Escape" && !savingInProgress) cancelExistingPlacement(); });
+  async function changeExistingPosition(id, branch, position, placing) {
+    if (!isAdmin() || savingInProgress) return;
+    savingInProgress = true;
+    $("cancelExistingPlacement").disabled = true;
+    $("removeExistingParking").disabled = true;
+    try {
+      const response = await apiRequest(`cars?id=eq.${encodeURIComponent(id)}&branch_id=eq.${branch}`, {
+        method: "PATCH", headers: { Prefer: "return=representation" },
+        body: JSON.stringify(position)
+      });
+      const updated = await response.json();
+      if (!Array.isArray(updated) || updated.length !== 1) throw new Error("Fahrzeug nicht gefunden oder keine Berechtigung.");
+      const current = cars.find(c => String(c.id) === String(id));
+      if (current) Object.assign(current, position);
+      if (selectedCar && String(selectedCar.id) === String(id)) Object.assign(selectedCar, position);
+      cancelExistingPlacement();
+      card.style.display = "none";
+      lastCarsSnapshot = "";
+      renderCars();
+    } catch (error) {
+      alert("Parkplatz konnte nicht geändert werden: " + error.message);
+    } finally {
+      savingInProgress = false;
+      $("cancelExistingPlacement").disabled = false;
+      $("removeExistingParking").disabled = false;
+      if (!existingPlacement) await loadCars(true);
+    }
+  }
+  $("assignExistingParking").onclick = () => {
+    if (!isAdmin() || !selectedCar || savingInProgress || placementMode || dragInProgress) return;
+    const car = selectedCar;
+    if (!printableCar(car) || (car.position_x != null && car.position_y != null) || ![1,8].includes(branchOf(car))) return;
+    if (branchOf(car) !== activeBranchId) return;
+    pendingCar = null;
+    printSelectionMode = false;
+    existingPlacement = { id: car.id, branch: branchOf(car) };
+    placementMode = true;
+    closePanels();
+    $("placementMessage").textContent = `Fahrzeug ${car.vin5 || car.fahrnummer || ""}: freie Position auf dem Parkplatz anklicken.`;
+    $("placementMessage").style.display = "block";
+    $("cancelExistingPlacement").style.display = "inline-block";
+    renderCars();
+    mapWrapper.scrollIntoView({block:"start", behavior:"smooth"});
+  };
+  $("removeExistingParking").onclick = () => {
+    if (!isAdmin() || !selectedCar || savingInProgress || placementMode || !printableCar(selectedCar)) return;
+    const car = selectedCar;
+    if (car.position_x == null || car.position_y == null) return;
+    if (!confirm("Fahrzeug vom Parkplatz nehmen? Alle Fahrzeugdaten bleiben erhalten.")) return;
+    void changeExistingPosition(car.id, branchOf(car), {position_x:null,position_y:null}, false);
+  };
+
   function showCar(car) {
+    if (placementMode) return;
     if (printSelectionMode && isAdmin()) { togglePrintCar(car); return; }
     selectedCar = car;
+    updateParkingPositionButtons(car);
     $("printAddCar").style.display = isAdmin() && printableCar(car) ? "block" : "none";
     refreshPrintUI();
 
@@ -2959,7 +3035,8 @@
   $("addCarButton").addEventListener(
     "click",
     () => {
-      if (!isAdmin()) return;
+      if (!isAdmin() || savingInProgress) return;
+      cancelExistingPlacement();
 
       selectedCar = null;
       closePanels();
@@ -3080,6 +3157,13 @@
   mapWrapper.addEventListener(
     "click",
     async event => {
+      if (existingPlacement) {
+        if (!isAdmin() || savingInProgress || !placementMode || event.target.closest(".marker")) return;
+        if (existingPlacement.branch !== activeBranchId) { cancelExistingPlacement(); return; }
+        const pos = getMapPercent(event.clientX, event.clientY);
+        await changeExistingPosition(existingPlacement.id, existingPlacement.branch, {position_x:pos.x,position_y:pos.y}, true);
+        return;
+      }
       if (
         !isAdmin() ||
         !placementMode ||
@@ -3162,6 +3246,7 @@
   );
 
   $("branchSelect").addEventListener("change", () => {
+    cancelExistingPlacement();
     activeBranchId = Number($("branchSelect").value);
     placementMode = false; pendingCar = null;
     $("placementMessage").style.display = "none";
