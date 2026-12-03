@@ -534,6 +534,25 @@
       .marker .carVin { font-size: 8px; line-height: 10px; }
       .batteryDot { width: 13px; height: 13px; font-size: 9px; line-height: 11px; }
     }
+    /* Druckliste: independent of parking and battery data. */
+    .marker.print-selected { outline:3px solid #2563eb; outline-offset:3px; border-radius:9px; }
+    .print-selected-row { outline:2px solid #2563eb; border-radius:8px; background:#eff6ff !important; }
+    #printSelectButton[aria-pressed="true"] { background:#2563eb; color:white; }
+    #printListPanel { top:35px; max-width:860px; width:calc(100% - 24px); }
+    #printListPanel table, #printSheet table { width:100%; border-collapse:collapse; }
+    #printListPanel th, #printListPanel td, #printSheet th, #printSheet td { padding:9px 7px; border:1px solid #cbd5e1; text-align:left; overflow-wrap:anywhere; }
+    #printSheet { display:none; }
+    @media print {
+      @page { size:A4 portrait; margin:15mm; }
+      html.printing-list, html.printing-list body { margin:0 !important; padding:0 !important; width:auto !important; height:auto !important; overflow:visible !important; background:white !important; color:black !important; }
+      html.printing-list body > :not(#printSheet) { display:none !important; }
+      html.printing-list #printSheet { display:block !important; font:11pt Arial,sans-serif; }
+      #printSheet table { table-layout:fixed; }
+      #printSheet thead { display:table-header-group; }
+      #printSheet tr { break-inside:avoid; }
+      #printSheet th, #printSheet td { border:1px solid #555; }
+      #printSheet th { background:#eee; }
+    }
   </style>
 </head>
 
@@ -607,6 +626,8 @@
     <button id="externalBatteryButton" type="button" style="display:none">🔋 Ladung ohne Parkplatz</button>
     <button id="archiveButton" type="button" style="display:none">Archiv</button>
     <button id="manualRefreshButton" type="button">↻ Aktualisieren</button>
+    <button id="printSelectButton" type="button" aria-pressed="false" style="display:none">Fahrzeuge auswählen</button>
+    <button id="printListButton" type="button" style="display:none">🖨 Druckliste (0)</button>
     <button id="excelExportButton" type="button" style="display:none">📥 Excel exportieren</button>
     <button id="excelImportButton" type="button" style="display:none">📤 Excel importieren</button>
     <button id="addCarButton" type="button">
@@ -769,6 +790,18 @@
 </div>
 
 <!-- КАРТОЧКА МАШИНЫ -->
+<div id="printListPanel" class="panel">
+  <button id="closePrintList" class="closeButton" type="button" aria-label="Druckliste schließen">×</button>
+  <h2>Druckliste · Fahrzeuge</h2>
+  <p id="printListMessage" role="status"></p>
+  <div style="overflow-x:auto"><table><thead><tr><th>VIN</th><th>Vollständige VIN</th><th>Fahrzeugnummer</th><th>Entfernen</th></tr></thead><tbody id="printListRows"></tbody></table></div>
+  <div class="panelActions" style="flex-wrap:wrap">
+    <button id="printAddMore" type="button">Weitere Fahrzeuge auswählen</button>
+    <button id="printClear" type="button">Liste leeren</button>
+    <button id="printNow" class="primaryButton" type="button">Drucken</button>
+  </div>
+</div>
+<div id="printSheet"><h2>BESICO · Fahrzeugliste</h2><table><colgroup><col style="width:22%"><col style="width:48%"><col style="width:30%"></colgroup><thead><tr><th>VIN</th><th>Vollständige VIN</th><th>Fahrzeugnummer</th></tr></thead><tbody id="printSheetRows"></tbody></table></div>
 <div id="card" class="panel">
   <button id="closeCard" class="closeButton" type="button">×</button>
   <h2 id="cardTitle">Fahrzeug</h2>
@@ -844,6 +877,7 @@
     <input id="editMobileUrl" type="url" placeholder="https://...">
   </div>
 
+  <button id="printAddCar" class="fullButton" type="button" style="background:#eaf2fa;color:#12365a;font-weight:bold;display:none">+ Zur Druckliste hinzufügen</button>
   <div id="priceInfo" class="priceInfo">
     <strong>Preisstatus</strong>
     <div id="priceStatusText" style="margin:7px 0">Preis prüfen</div>
@@ -997,6 +1031,8 @@
   let managerToken = null;
   let managerAuthorized = false;
   let selectedCar = null;
+  let printSelectionMode = false;
+  const printCarIds = new Set();
   let pendingCar = null;
   let placementMode = false;
   let dragging = false;
@@ -1029,6 +1065,7 @@
   }
 
   function closePanels() {
+    $("printListPanel").style.display = "none";
     card.style.display = "none";
     addPanel.style.display = "none";
     loginPanel.style.display = "none";
@@ -1065,6 +1102,10 @@
     $("archiveButton").style.display = admin ? "inline-block" : "none";
     $("externalBatteryButton").style.display = admin ? "inline-block" : "none";
     $("remindersButton").style.display = admin ? "inline-block" : "none";
+    $("printSelectButton").style.display = admin ? "inline-block" : "none";
+    $("printListButton").style.display = admin ? "inline-block" : "none";
+    if (!admin) { printSelectionMode = false; printCarIds.clear(); }
+    refreshPrintUI();
     $("excelExportButton").style.display = admin ? "inline-block" : "none";
     $("excelImportButton").style.display = admin ? "inline-block" : "none";
     $("batterySummary").style.display = admin ? "flex" : "none";
@@ -2296,6 +2337,84 @@
     };
   }
 
+  /* Druckliste: browser-session selection only; no database writes. */
+  function printableCar(car) {
+    return !!car && (car.yard_status || "on_site") === "on_site";
+  }
+  function selectedPrintCars() {
+    const byId = new Map(cars.map(car => [String(car.id), car]));
+    return Array.from(printCarIds, id => byId.get(id)).filter(printableCar);
+  }
+  function refreshPrintUI() {
+    $("printListButton").textContent = `🖨 Druckliste (${printCarIds.size})`;
+    $("printSelectButton").textContent = printSelectionMode ? "Auswahl beenden" : "Fahrzeuge auswählen";
+    $("printSelectButton").setAttribute("aria-pressed", String(printSelectionMode));
+    $("printAddCar").textContent = selectedCar && printCarIds.has(String(selectedCar.id)) ? "✓ In Druckliste · entfernen" : "+ Zur Druckliste hinzufügen";
+    document.querySelectorAll("[data-print-car-id]").forEach(el => {
+      el.classList.toggle(el.classList.contains("marker") ? "print-selected" : "print-selected-row", printCarIds.has(el.dataset.printCarId));
+    });
+    const rows = $("printListRows");
+    rows.replaceChildren();
+    const selected = selectedPrintCars();
+    for (const car of selected) {
+      const tr = document.createElement("tr");
+      for (const value of [car.vin5, car.vin_full, car.fahrnummer]) {
+        const td = document.createElement("td"); td.textContent = value == null ? "" : String(value); tr.appendChild(td);
+      }
+      const td = document.createElement("td");
+      const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "×";
+      remove.setAttribute("aria-label", "Fahrzeug aus Druckliste entfernen");
+      remove.onclick = () => { printCarIds.delete(String(car.id)); refreshPrintUI(); };
+      td.appendChild(remove); tr.appendChild(td); rows.appendChild(tr);
+    }
+    const missing = printCarIds.size - selected.length;
+    $("printListMessage").textContent = selected.length + " Fahrzeuge ausgewählt." + (missing ? ` ${missing} nicht mehr verfügbar; werden nicht gedruckt. Bitte Liste prüfen oder leeren.` : "");
+    $("printNow").disabled = !isAdmin() || !selected.length || missing > 0;
+    $("printClear").disabled = !printCarIds.size;
+  }
+  function togglePrintCar(car) {
+    if (!isAdmin() || !printableCar(car)) return;
+    const id = String(car.id);
+    if (printCarIds.has(id)) printCarIds.delete(id); else printCarIds.add(id);
+    refreshPrintUI();
+  }
+  function setPrintSelectionMode(value) {
+    if (!isAdmin() || dragInProgress || savingInProgress || placementMode) return false;
+    printSelectionMode = value;
+    closePanels();
+    renderCars();
+    return true;
+  }
+  $("printSelectButton").onclick = () => setPrintSelectionMode(!printSelectionMode);
+  $("printListButton").onclick = () => {
+    if (!setPrintSelectionMode(false)) return;
+    refreshPrintUI(); $("printListPanel").style.display = "block";
+  };
+  $("closePrintList").onclick = () => { $("printListPanel").style.display = "none"; };
+  $("printAddMore").onclick = () => setPrintSelectionMode(true);
+  $("printAddCar").onclick = () => { if (selectedCar) togglePrintCar(selectedCar); };
+  $("printClear").onclick = () => {
+    if (!isAdmin() || !printCarIds.size) return;
+    printCarIds.clear(); refreshPrintUI();
+  };
+  function endPrintList() { document.documentElement.classList.remove("printing-list"); }
+  window.addEventListener("afterprint", endPrintList);
+  $("printNow").onclick = () => {
+    if (!isAdmin()) return;
+    const selected = selectedPrintCars();
+    if (!selected.length || selected.length !== printCarIds.size) return;
+    const rows = $("printSheetRows"); rows.replaceChildren();
+    for (const car of selected) {
+      const tr = document.createElement("tr");
+      for (const value of [car.vin5, car.vin_full, car.fahrnummer]) {
+        const td = document.createElement("td"); td.textContent = value == null ? "" : String(value); tr.appendChild(td);
+      }
+      rows.appendChild(tr);
+    }
+    document.documentElement.classList.add("printing-list");
+    try { window.focus(); window.print(); } catch (error) { endPrintList(); alert("Drucken fehlgeschlagen: " + error.message); }
+  };
+
   /* РИСУЕМ МАШИНЫ */
   function renderCars() {
     if (dragInProgress) return;
@@ -2320,7 +2439,7 @@
         btn.textContent = `${car.model || "Fahrzeug"} · ${fahrzeugartName(car)} · VIN ${car.vin_full || car.vin5 || "—"}`;
         const small = document.createElement("small");
         small.textContent = `${car.fahrnummer || ""} · 🔋 ${isAdmin() ? batteryState(car).label : ""}`;
-        btn.appendChild(small); btn.appendChild(priceBadge(car)); btn.onclick = () => showCar(car);
+        btn.appendChild(small); btn.appendChild(priceBadge(car)); btn.dataset.printCarId = String(car.id); btn.onclick = () => showCar(car);
         row.appendChild(btn); $("branchList").appendChild(row);
         return;
       }
@@ -2334,6 +2453,7 @@
 
       marker.type = "button";
       marker.className = "marker";
+      marker.dataset.printCarId = String(car.id);
 
       if (isAdmin()) {
         marker.classList.add("admin");
@@ -2371,12 +2491,12 @@
         visibleCount++;
       }
 
-      if (isAdmin()) {
+      if (isAdmin() && !printSelectionMode) {
         enableDrag(marker, car);
       }
 
       marker.addEventListener("click", () => {
-        if (!dragging) {
+        if (!dragging || printSelectionMode) {
           showCar(car);
         }
       });
@@ -2406,17 +2526,19 @@
       btn.type = "button";
       btn.textContent = `${car.model || "Fahrzeug"} · ${fahrzeugartName(car)} · VIN ${car.vin_full || car.vin5 || "—"} · ${car.fahrnummer || ""}`;
       btn.appendChild(priceBadge(car));
+      btn.dataset.printCarId = String(car.id);
       btn.addEventListener("click", () => showCar(car));
       row.appendChild(btn);
       offsiteList.appendChild(row);
     }
     visibleCount += offsite.length;
+    refreshPrintUI();
     renderBatterySummary();
     setStatus(
       visibleCount +
       " Fahrzeug" +
       (visibleCount === 1 ? "" : "e") +
-      " angezeigt · " + branchName(activeBranchId) + " · Automatische Aktualisierung aktiv"
+      " angezeigt · " + branchName(activeBranchId) + " · Automatische Aktualisierung aktiv" + (printSelectionMode ? " · Druckliste: Fahrzeuge antippen oder anklicken" : "")
     );
   }
 
@@ -2631,7 +2753,10 @@
   }
 
   function showCar(car) {
+    if (printSelectionMode && isAdmin()) { togglePrintCar(car); return; }
     selectedCar = car;
+    $("printAddCar").style.display = isAdmin() && printableCar(car) ? "block" : "none";
+    refreshPrintUI();
 
     $("cardTitle").textContent =
       car.model || "Fahrzeug";
@@ -3103,6 +3228,9 @@
     );
   }
 
+  $("addCarButton").addEventListener("click", () => {
+    if (printSelectionMode) setPrintSelectionMode(false);
+  }, true);
   start();
 </script>
 
