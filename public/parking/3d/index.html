@@ -1,1 +1,263 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BESICO · Parkplatz 3D</title>
+<style>
+* {
+  box-sizing:border-box
+}
 
+body {
+  margin:0;
+  font:15px Arial,sans-serif;
+  background:#e8eef3;
+  color:#142e49
+}
+
+header {
+  background:#122c49;
+  color:white;
+  padding:16px 20px;
+  display:flex;
+  align-items:center;
+  gap:14px;
+  flex-wrap:wrap
+}
+
+header b {
+  font-size:21px
+}
+
+header small {
+  color:#c6d6e7
+}
+
+#toolbar {
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+  padding:12px 16px;
+  background:white
+}
+
+button {
+  border:1px solid #cbd5e1;
+  border-radius:7px;
+  background:white;
+  color:#142e49;
+  padding:10px 15px;
+  cursor:pointer;
+  font-weight:bold
+}
+
+button:hover {
+  background:#e2edf8
+}
+
+#scene {
+  height:calc(100dvh - 180px);
+  min-height:320px;
+  position:relative;
+  overflow:hidden
+}
+
+canvas {
+  display:block;
+  touch-action:none
+}
+
+#info {
+  position:absolute;
+  top:12px;
+  right:12px;
+  background:white;
+  padding:12px;
+  border-radius:8px;
+  max-width:230px;
+  pointer-events:none;
+  box-shadow:0 2px 12px #0002
+}
+
+footer {
+  padding:10px 16px;
+  font-size:12px
+}
+
+#error {
+  padding:20px;
+  color:#a21c1c
+}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>Testmodell · keine Live-Daten</small>
+</header>
+<div id="toolbar">
+<button id="perspective">3D Ansicht</button>
+<button id="top">Draufsicht</button>
+<button id="plus">＋</button>
+<button id="minus">−</button>
+<button id="reset">Ansicht zurücksetzen</button>
+<button id="labels">VIN ein / aus</button><span id="count" style="align-self:center"></span>
+</div>
+<div id="scene">
+<div id="info">Fahrzeug anklicken<br><small>Testdaten</small>
+</div>
+<div id="error">3D-Modell wird geladen …</div>
+</div>
+<footer>Linke Maustaste: drehen · Rechte Maustaste: verschieben · Mausrad: Zoom · Touch: drehen / zwei Finger zum Zoomen. Schematisches Modell, keine vermessene Fläche.</footer>
+<script type="module">
+import * as T from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const host = document.getElementById('scene');
+const err = document.getElementById('error');
+try {
+    const scene = new T.Scene();
+    scene.background = new T.Color(0xdce9f3);
+    scene.fog = new T.Fog(0xdce9f3, 250, 650);
+    const camera = new T.PerspectiveCamera(42, 1, .1, 1000);
+    const r = new T.WebGLRenderer({ antialias: true });
+    r.setPixelRatio(Math.min(devicePixelRatio, 2));
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = T.PCFSoftShadowMap;
+    host.prepend(r.domElement);
+    const controls = new OrbitControls(camera, r.domElement);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI / 2 - .06;
+    controls.minDistance = 15;
+    controls.maxDistance = 350;
+    controls.target.set(0, 0, 0);
+    scene.add(new T.HemisphereLight(0xe4f3ff, 0x69705d, 2.1));
+    const sun = new T.DirectionalLight(0xffefd8, 2.7);
+    sun.position.set(-65, 110, -40);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 80, bottom: -80, near: 1, far: 250 });
+    sun.shadow.bias = -.0002;
+    scene.add(sun);
+    const mats = {};
+    function mat(c) { return mats[c] ??= new T.MeshStandardMaterial({ color: c, roughness: .82 }); }
+    function box(w, h, d, x, y, z, c, parent = scene) { const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
+    function ball(rad, x, y, z, c) { const m = new T.Mesh(new T.IcosahedronGeometry(rad, 2), mat(c)); m.position.set(x, y, z); m.castShadow = true; scene.add(m); return m; }
+    function pole(x, z, h) { const m = new T.Mesh(new T.CylinderGeometry(.13, .16, h, 12), mat(0x727d86)); m.position.set(x, h / 2, z); m.castShadow = true; scene.add(m); }
+    box(190, .5, 126, 0, -.35, 0, 0x81916b);
+    box(130, .18, 83, 0, 0, 0, 0x777d82);
+    box(190, .12, 10, 0, .03, 49, 0x444c53);
+    box(190, .12, 9, 0, .03, -49, 0x444c53);
+    box(8, .12, 100, -70, .03, 0, 0x444c53);
+    for (let x = -90; x < 90; x += 9) {
+        box(4, .025, .18, x, .11, 49, 0xf5f2e7);
+        box(4, .025, .18, x, .11, -49, 0xf5f2e7);
+    }
+    box(30, .15, 45, -46, .11, 9, 0x8c9d6d);
+    box(15, .15, 17, 25, .11, 19, 0x8c9d6d);
+    box(25, 7, 48, 77, 3.5, 0, 0xb7c4ce);
+    box(27, .5, 50, 77, 7.25, 0, 0x394550);
+    for (let z = -20; z <= 20; z += 5)
+        box(.15, 3.1, 3.5, 64.4, 2.5, z, 0x577c98);
+    box(19, 5, 21, 59, 2.5, -25, 0xabb9c5);
+    box(20, .4, 22, 59, 5.2, -25, 0x333e47);
+    // Three connected tensile roof bays; schematic dimensions.
+    const roofMat = new T.MeshStandardMaterial({ color: 0xb8d9f3, side: T.DoubleSide, roughness: .55 });
+    const peaks = [[-25, -8], [-15, 5], [-5, 18]];
+    for (let k = 0; k < peaks.length; k++) {
+        const [cx, cz] = peaks[k];
+        const verts = [], idx = [], n = 48, rings = 12;
+        for (let j = 0; j <= rings; j++) {
+            const u = j / rings;
+            for (let i = 0; i <= n; i++) {
+                const a = i / n * Math.PI * 2;
+                const rad = 1 - .19 * Math.sin(3 * a + .3);
+                const x = cx + u * 13 * rad * Math.cos(a), z = cz + u * 12 * rad * Math.sin(a);
+                const y = 3.1 + 7 * Math.pow(1 - u, .82) + u * 1.25 * Math.cos(3 * a + .3);
+                verts.push(x, y, z);
+            }
+        }
+        for (let j = 0; j < rings; j++)
+            for (let i = 0; i < n; i++) {
+                let a = j * (n + 1) + i, b = a + n + 1;
+                idx.push(a, b, a + 1, b, b + 1, a + 1);
+            }
+        const g = new T.BufferGeometry();
+        g.setAttribute('position', new T.Float32BufferAttribute(verts, 3));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        const mesh = new T.Mesh(g, roofMat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        pole(cx, cz, 10.1);
+        for (let i = 0; i < 3; i++) {
+            let a = (i / 3) * Math.PI * 2 - .1;
+            pole(cx + 13 * Math.cos(a), cz + 12 * Math.sin(a), 4);
+        }
+    }
+    for (let x = -85; x < 87; x += 8) {
+        pole(x, -57, 4);
+        ball(3.1, x, 4.7, -57, 0x477043);
+    }
+    for (const [x, z] of [[-56, 32], [-50, 35], [27, 29], [30, 25], [-61, -34]]) {
+        pole(x, z, 4);
+        ball(4, x, 5, z, 0x46673c);
+    }
+    const cars = [], labels = [];
+    let showLabels = true;
+    const palette = [0xffffff, 0x242b32, 0x9ca5ad, 0x235da9, 0xa92e30, 0xe6b62f];
+    function label(text, x, z) { const c = document.createElement('canvas'); c.width = 128; c.height = 48; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 128, 48); ctx.fillStyle = '#142e49'; ctx.font = 'bold 30px Arial'; ctx.textAlign = 'center'; ctx.fillText(text, 64, 34); const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthTest: false })); s.position.set(x, 3.8, z); s.scale.set(4.5, 1.7, 1); s.renderOrder = 5; scene.add(s); labels.push(s); }
+    function car(x, z, i) { const group = new T.Group(); group.position.set(x, .12, z); const van = i % 7 === 0; const len = van ? 5.4 : 4.4; const color = palette[i % palette.length]; box(1.95, .7, len, 0, .65, 0, color, group); box(1.7, van ? 1.4 : .75, len * .58, 0, van ? 1.45 : 1.28, -.15, color, group); box(1.62, .12, len * .20, 0, van ? 1.99 : 1.66, .85, 0x344c61, group); box(1.62, .12, len * .16, 0, van ? 1.99 : 1.66, -1.05, 0x344c61, group); for (const xx of [-.96, .96])
+        for (const zz of [-len * .32, len * .32])
+            box(.25, .55, .72, xx, .4, zz, 0x1e2329, group); for (const xx of [-.64, .64])
+        box(.4, .13, .08, xx, .75, len / 2 + .03, 0xffffda, group); const vin = String(70001 + i); group.userData = { vin, model: van ? 'Ford Transit' : 'Ford Puma', demo: true }; scene.add(group); cars.push(group); label(vin, x, z); }
+    let i = 0;
+    for (const z of [-32, -19, -6, 7])
+        for (let x = 5; x <= 48; x += 5.5)
+            car(x, z, i++);
+    for (const z of [-26, -15, -4, 7, 18, 29])
+        for (let x = -58; x <= -43; x += 5.5)
+            car(x, z, i++);
+    for (let x = 0; x <= 16; x += 5.5)
+        car(x, 33, i++);
+    document.getElementById('count').textContent = cars.length + ' Testfahrzeuge';
+    function view(top = false) { camera.position.set(top ? 0 : 105, top ? 165 : 100, top ? .01 : 125); controls.target.set(0, 0, 0); controls.update(); }
+    view();
+    document.getElementById('perspective').onclick = () => view();
+    document.getElementById('top').onclick = () => view(true);
+    document.getElementById('reset').onclick = () => view();
+    function zoom(f) { camera.position.sub(controls.target).multiplyScalar(f).add(controls.target); controls.update(); }
+    document.getElementById('plus').onclick = () => zoom(.8);
+    document.getElementById('minus').onclick = () => zoom(1.25);
+    document.getElementById('labels').onclick = () => { showLabels = !showLabels; labels.forEach(s => s.visible = showLabels); };
+    let down;
+    const ray = new T.Raycaster();
+    r.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
+    r.domElement.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5)
+        return; const b = r.domElement.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1), camera); const hit = ray.intersectObjects(cars, true)[0]; if (hit) {
+        let p = hit.object;
+        while (p && !p.userData.demo)
+            p = p.parent;
+        if (p)
+            document.getElementById('info').textContent = 'VIN: ' + p.userData.vin + ' · ' + p.userData.model + ' (Test)';
+    } });
+    function resize() { camera.aspect = host.clientWidth / host.clientHeight; camera.updateProjectionMatrix(); r.setSize(host.clientWidth, host.clientHeight); }
+    new ResizeObserver(resize).observe(host);
+    resize();
+    err.remove();
+    r.setAnimationLoop(() => { controls.update(); r.render(scene, camera); });
+}
+catch (e) {
+    err.textContent = '3D konnte nicht gestartet werden: ' + e.message;
+    console.error(e);
+}
+</script>
+</body>
+</html>
