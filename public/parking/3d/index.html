@@ -100,7 +100,7 @@ footer {
 </script>
 </head>
 <body>
-<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.2 · Testmodell · keine Live-Daten</small>
+<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.3 · Testmodell · keine Live-Daten</small>
 </header>
 <div id="toolbar">
 <button id="perspective">3D Ansicht</button>
@@ -108,6 +108,7 @@ footer {
 <button id="plus">＋</button>
 <button id="minus">−</button>
 <button id="reset">Ansicht zurücksetzen</button>
+<button id="canopy" aria-pressed="false">Zeltdach ausblenden</button>
 <button id="labels">VIN ein / aus</button><span id="count" style="align-self:center"></span>
 </div>
 <div id="scene">
@@ -144,7 +145,7 @@ try {
     sun.position.set(-65, 110, -40);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 80, bottom: -80, near: 1, far: 250 });
+    Object.assign(sun.shadow.camera, { left: -125, right: 125, top: 80, bottom: -80, near: 1, far: 250 });
     sun.shadow.bias = -.0002;
     scene.add(sun);
     const mats = {};
@@ -152,10 +153,10 @@ try {
     function box(w, h, d, x, y, z, c, parent = scene) { const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
     function ball(rad, x, y, z, c) { const m = new T.Mesh(new T.IcosahedronGeometry(rad, 2), mat(c)); m.position.set(x, y, z); m.castShadow = true; scene.add(m); return m; }
     function pole(x, z, h) { const m = new T.Mesh(new T.CylinderGeometry(.13, .16, h, 12), mat(0x727d86)); m.position.set(x, h / 2, z); m.castShadow = true; scene.add(m); }
-    box(190, .5, 126, 0, -.35, 0, 0x81916b);
+    box(235, .5, 126, -22.5, -.35, 0, 0x81916b);
     box(130, .18, 83, 0, 0, 0, 0x777d82);
-    box(190, .12, 10, 0, .03, 49, 0x444c53);
-    box(190, .12, 9, 0, .03, -49, 0x444c53);
+    box(235, .12, 10, -22.5, .03, 49, 0x444c53);
+    box(235, .12, 9, -22.5, .03, -49, 0x444c53);
     box(8, .12, 100, -70, .03, 0, 0x444c53);
     for (let x = -90; x < 90; x += 9) {
         box(4, .025, .18, x, .11, 49, 0xf5f2e7);
@@ -207,9 +208,11 @@ try {
     const roof = new T.Mesh(roofGeometry, roofMat);
     roof.castShadow = roof.receiveShadow = true;
     scene.add(roof);
+    const canopyParts = [roof];
     for (const edge of [edgeA, edgeB]) {
         const cable = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(edge), 120, .09, 6, false), mat(0xe5e8eb));
         scene.add(cable);
+        canopyParts.push(cable);
     }
     for (const t of peaks) {
         const p = membrane(t, 0);
@@ -246,20 +249,61 @@ try {
     box(.42, .23, 83, -65, .12, 0, 0xc3c4bf);
     box(.42, .23, 83, 65, .12, 0, 0xc3c4bf);
     box(2.5, .15, 16, -18, .12, 33, 0xc1b6a4);
-    // Showroom entrance and a schematic BESICO sign.
+    // Right: neighbouring petrol station / office, not BESICO.
     box(.25, 3.5, 6, 64.2, 1.9, 0, 0x263e50);
-    const signCanvas = document.createElement('canvas');
-    signCanvas.width = 512; signCanvas.height = 128;
-    const sc = signCanvas.getContext('2d');
-    sc.fillStyle = '#12365a'; sc.fillRect(0, 0, 512, 128);
-    sc.fillStyle = '#fff'; sc.font = 'bold 76px Arial'; sc.textAlign = 'center';
-    sc.fillText('BESICO', 256, 90);
-    const signTexture = new T.CanvasTexture(signCanvas);
-    signTexture.colorSpace = T.SRGBColorSpace;
-    const sign = new T.Mesh(new T.PlaneGeometry(10, 2.5), new T.MeshBasicMaterial({map:signTexture}));
-    sign.rotation.y = -Math.PI / 2;
-    sign.position.set(64.15, 5.5, 0);
-    scene.add(sign);
+    function buildingSign(text, x, y, z, angle, width, color) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1024;
+        canvas.height = 192;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 100px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 512, 96, 960);
+        const texture = new T.CanvasTexture(canvas);
+        texture.colorSpace = T.SRGBColorSpace;
+        const sign = new T.Mesh(new T.PlaneGeometry(width, width * 192 / 1024),
+            new T.MeshBasicMaterial({ map: texture }));
+        sign.rotation.y = angle;
+        sign.position.set(x, y, z);
+        scene.add(sign);
+    }
+    buildingSign('Tankstelle · Büro', 64.15, 5.5, 0, -Math.PI / 2, 16, '#46515c');
+
+    // Left, beyond the access road: separate BESICO building.
+    box(32, .16, 36, -99, .02, -19, 0x777d82);
+    box(24, 6, 25, -100, 3, -24, 0xe0e5e9);
+    box(25, .45, 26, -100, 6.2, -24, 0x52616e);
+    for (let x = -109; x <= -91; x += 4.5) {
+        box(3.2, 2.8, .12, x, 2.3, -11.45, 0x54798e);
+    }
+    buildingSign('BESICO', -100, 4.9, -11.39, 0, 12, '#12365a');
+
+    // BESICO office pavilion beneath the middle section of the canopy.
+    // Approximate dimensions; roof stays above the pavilion.
+    const office = new T.Group();
+    office.position.set(-15, .12, 5);
+    office.rotation.y = Math.atan2(dx, dz);
+    scene.add(office);
+    box(6.6, .18, 9.2, 0, .09, 0, 0xc3c8cc, office);
+    box(6.4, 2.6, 8.8, 0, 1.48, 0, 0xe6e9eb, office);
+    box(6.7, .18, 9.1, 0, 2.87, 0, 0x536573, office);
+    for (const side of [-1, 1]) {
+        for (const z of [-2.9, 0, 2.9]) {
+            box(.08, 1.75, 2.45, side * 3.23, 1.65, z, 0x426e85, office);
+        }
+        for (const x of [-1.85, 1.85]) {
+            box(2.4, 1.75, .08, x, 1.65, side * 4.43, 0x426e85, office);
+        }
+    }
+    box(1.05, 2.15, .10, 0, 1.25, 4.48, 0x233d50, office);
+    // A small sign at the entrance, visible from the southern approach.
+    buildingSign('BESICO · Büro', -18, 2.1, 31, 0, 5.4, '#12365a');
+    box(.12, 2.4, .12, -20.2, 1.2, 31, 0x65727b);
+    box(.12, 2.4, .12, -15.8, 1.2, 31, 0x65727b);
     // Trees with irregular crowns rather than single spheres.
     function tree(x, z, size = 1) {
         const trunk = new T.Mesh(new T.CylinderGeometry(.18*size,.30*size,4*size,8),mat(0x655341));
@@ -334,7 +378,7 @@ try {
     for (let x = 9; x <= 20; x += 5.5)
         car(x, 33, i++);
     document.getElementById('count').textContent = cars.length + ' Testfahrzeuge';
-    function view(top = false) { camera.position.set(top ? 0 : 105, top ? 165 : 100, top ? .01 : 125); controls.target.set(0, 0, 0); controls.update(); }
+    function view(top = false) { camera.position.set(top ? -20 : 80, top ? 235 : 145, top ? .01 : 175); controls.target.set(-20, 0, 0); controls.update(); }
     view();
     document.getElementById('perspective').onclick = () => view();
     document.getElementById('top').onclick = () => view(true);
@@ -342,6 +386,13 @@ try {
     function zoom(f) { camera.position.sub(controls.target).multiplyScalar(f).add(controls.target); controls.update(); }
     document.getElementById('plus').onclick = () => zoom(.8);
     document.getElementById('minus').onclick = () => zoom(1.25);
+    document.getElementById('canopy').onclick = () => {
+        const visible = !roof.visible;
+        canopyParts.forEach(part => part.visible = visible);
+        const button = document.getElementById('canopy');
+        button.textContent = visible ? 'Zeltdach ausblenden' : 'Zeltdach einblenden';
+        button.setAttribute('aria-pressed', String(!visible));
+    };
     document.getElementById('labels').onclick = () => { showLabels = !showLabels; labels.forEach(s => s.visible = showLabels); };
     let down;
     const ray = new T.Raycaster();
