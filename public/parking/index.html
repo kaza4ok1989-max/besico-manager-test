@@ -565,9 +565,22 @@
       #mapWrapper { max-height:66dvh; }
       #mapStage { width:max(var(--map-min-width,1050px),var(--map-width,100%)); }
     }
-      #view3d { width:100%; height:76vh; border:1px solid #cbd5e1; border-radius:10px; }
+      #view3d { width:100%; height:92vh; min-height:620px; border:1px solid #cbd5e1; border-radius:10px; }
+    #view3d.large-view { height:115vh; min-height:720px; }
+    @media (max-width:700px) { #view3d { height:78dvh; min-height:400px; } #view3d.large-view { height:98dvh; min-height:480px; } }
     #viewModeBar { display:flex; gap:8px; margin:8px 0; align-items:center; flex-wrap:wrap; }
     #viewModeBar button[aria-pressed="true"] { background:#12365a; color:white; }
+    /* Independent map and vehicle sizes; labels stay readable. */
+    #mapStage { width:var(--map-width,100%); }
+    #mapControls input[type=range] { min-width:90px; width:115px; padding:0; vertical-align:middle; }
+    #mapControls label { display:inline-flex; align-items:center; gap:5px; font-size:13px; }
+    #markers .carShape { scale:var(--vehicle-scale,1); }
+    #markers .carVin { font-size:10px; line-height:12px; top:calc(50% + var(--vin-offset,23px)); }
+    #markers .batteryDot { left:calc(50% + var(--badge-offset,13px)); top:calc(50% - var(--badge-top,19px)); width:16px; height:16px; font-size:11px; line-height:14px; }
+    #mapWrapper.pan-active, #mapWrapper.pan-active .marker { cursor:grab; touch-action:none; }
+    #mapWrapper.pan-active:active { cursor:grabbing; }
+    #mapWrapper.pan-active .marker { pointer-events:none; }
+    @media (max-width:700px) { #mapStage { width:var(--map-width,1050px); } }
   </style>
 </head>
 
@@ -668,11 +681,15 @@
     <span>Auf dem Parkplatz <strong id="countParked" style="color:#166534">–</strong></span>
     <span>Ohne Parkplatz <strong id="countOffsite" style="color:#a16207">–</strong></span>
   </div>
-  <div id="viewModeBar" style="display:none"><button id="mode2d" type="button" aria-pressed="true">2D</button><button id="mode3d" type="button" aria-pressed="false">3D</button><small id="modeHint"></small></div>
+  <div id="viewModeBar" style="display:none"><button id="mode2d" type="button" aria-pressed="true">2D</button><button id="mode3d" type="button" aria-pressed="false">3D</button><button id="expand3d" type="button" aria-pressed="false" style="display:none">Großansicht</button><small id="modeHint"></small></div>
   <div id="mapControls" style="display:none">
     <button id="zoomOut" type="button" aria-label="Karte verkleinern">−</button>
     <button id="zoomReset" type="button" aria-label="Zoom zurücksetzen">100 %</button>
     <button id="zoomIn" type="button" aria-label="Karte vergrößern">+</button>
+    <label>Kartenmaßstab <input id="mapZoomRange" type="range" min="50" max="300" step="1" value="100"></label>
+    <label>Fahrzeuggröße <input id="vehicleSize" type="range" min="50" max="150" step="5" value="100"> <output id="vehicleSizeValue">100 %</output></label>
+    <button id="fitMap" type="button">Ganze Karte anzeigen</button>
+    <button id="panMap" type="button" aria-pressed="false">Karte verschieben</button>
   </div>
 
   <div id="batterySummary" class="batterySummary" style="display:none"></div>
@@ -2456,28 +2473,83 @@
     try { window.focus(); window.print(); } catch (error) { endPrintList(); alert("Drucken fehlgeschlagen: " + error.message); }
   };
 
-  function updateMapZoom(next) {
-    if (dragInProgress || savingInProgress) return;
-    mapZoom = Math.max(100, Math.min(300, next));
-    const stage = $("mapStage");
-    stage.style.setProperty("--map-width", mapZoom + "%");
-    stage.style.setProperty("--map-min-width", (1050 * mapZoom / 100) + "px");
-    $("zoomReset").textContent = mapZoom + " %";
-    $("zoomOut").disabled = mapZoom <= 100;
-    $("zoomIn").disabled = mapZoom >= 300;
-    if (mapZoom === 100) { mapWrapper.scrollLeft = 0; mapWrapper.scrollTop = 0; }
+  let fitMapActive = false;
+  let panMapActive = false;
+  let panGesture = null;
+  function mapBaseWidth() {
+    const width = Math.max(1, (mapWrapper.offsetWidth ? mapWrapper.offsetWidth - 18 : mainFallbackWidth()));
+    return matchMedia('(max-width:700px)').matches ? Math.max(1050,width) : width;
   }
-  $("zoomOut").onclick = () => updateMapZoom(mapZoom - 25);
-  $("zoomIn").onclick = () => updateMapZoom(mapZoom + 25);
-  $("zoomReset").onclick = () => updateMapZoom(100);
+  function mainFallbackWidth() { return Math.max(1, document.querySelector('main').clientWidth - 24); }
+  function applyMapSize() {
+    if (mapWrapper.style.display === 'none') return;
+    const image = $('parkingImage');
+    const base = mapBaseWidth();
+    let width = base * mapZoom / 100;
+    if (fitMapActive && image.naturalWidth && image.naturalHeight) {
+      const maxHeight = parseFloat(getComputedStyle(mapWrapper).maxHeight);
+      width = Math.min(mapWrapper.clientWidth - 2, (Number.isFinite(maxHeight) ? maxHeight - 4 : innerHeight * .65) * image.naturalWidth / image.naturalHeight);
+    }
+    $('mapStage').style.setProperty('--map-width', Math.max(1,Math.floor(width)) + 'px');
+  }
+  function updateMapZoom(next) {
+    if (dragInProgress || savingInProgress || placementMode) return;
+    fitMapActive = false;
+    mapZoom = Math.max(50, Math.min(300, Number(next)));
+    $('zoomReset').textContent = mapZoom + ' %';
+    $('mapZoomRange').value = mapZoom;
+    $('zoomOut').disabled = mapZoom <= 50;
+    $('zoomIn').disabled = mapZoom >= 300;
+    applyMapSize();
+  }
+  $('zoomOut').onclick = () => updateMapZoom(mapZoom - 25);
+  $('zoomIn').onclick = () => updateMapZoom(mapZoom + 25);
+  $('zoomReset').onclick = () => { updateMapZoom(100); mapWrapper.scrollLeft=0; mapWrapper.scrollTop=0; };
+  $('mapZoomRange').oninput = e => updateMapZoom(e.target.value);
+  $('fitMap').onclick = () => {
+    if (dragInProgress || savingInProgress || placementMode) return;
+    fitMapActive=true; applyMapSize();
+    $('zoomReset').textContent='Ganze Karte';
+    mapWrapper.scrollLeft=0; mapWrapper.scrollTop=0;
+  };
+  $('vehicleSize').oninput = e => {
+    const n=Number(e.target.value)/100;
+    markers.style.setProperty('--vehicle-scale',n);
+    markers.style.setProperty('--vin-offset', (19*n+4)+'px');
+    markers.style.setProperty('--badge-offset', (11*n+2)+'px');
+    markers.style.setProperty('--badge-top', (15*n+4)+'px');
+    $('vehicleSizeValue').textContent=e.target.value+' %';
+  };
+  function setPanMap(active) {
+    panMapActive=active;
+    mapWrapper.classList.toggle('pan-active',active);
+    $('panMap').setAttribute('aria-pressed',String(active));
+    $('panMap').textContent=active?'Verschieben aktiv':'Karte verschieben';
+  }
+  $('panMap').onclick=()=>{if(!placementMode&&!dragInProgress&&!savingInProgress)setPanMap(!panMapActive);};
+  mapWrapper.addEventListener('pointerdown',e=>{
+    if(!panMapActive||placementMode||e.button!==0||!e.isPrimary)return;
+    panGesture={id:e.pointerId,x:e.clientX,y:e.clientY,left:mapWrapper.scrollLeft,top:mapWrapper.scrollTop};
+    mapWrapper.setPointerCapture(e.pointerId);e.preventDefault();e.stopPropagation();
+  },true);
+  mapWrapper.addEventListener('pointermove',e=>{
+    if(panGesture?.id!==e.pointerId)return;
+    mapWrapper.scrollLeft=panGesture.left+panGesture.x-e.clientX;
+    mapWrapper.scrollTop=panGesture.top+panGesture.y-e.clientY;e.preventDefault();
+  });
+  for(const name of ['pointerup','pointercancel','lostpointercapture']) mapWrapper.addEventListener(name,e=>{if(panGesture?.id===e.pointerId)panGesture=null;});
+  $('parkingImage').addEventListener('load',applyMapSize);
+  window.addEventListener('resize',applyMapSize);
+  new ResizeObserver(()=>{if(!dragInProgress&&!placementMode)applyMapSize();}).observe(document.querySelector('main'));
   updateMapZoom(100);
 
   function send3dCars() {
     if (!view3dReady || viewMode !== "3D" || activeBranchId !== 1) return;
-    const data = cars.filter(c => printableCar(c) && branchOf(c) === 1 && c.position_x != null && c.position_y != null && carMatches(c)).map(c => ({
+    const data = cars.filter(c => printableCar(c) && branchOf(c) === 1 && c.position_x != null && c.position_y != null).map(c => ({
       id:String(c.id), vin:c.vin5 || "", model:c.model || "", color:c.color || "White",
       x:Number(c.position_x), y:Number(c.position_y), rotation:Number(c.rotation_deg || 0),
-      battery:isAdmin() ? batteryState(c).kind : "", selected:printCarIds.has(String(c.id))
+      battery:isAdmin() ? batteryState(c).kind : "", selected:printCarIds.has(String(c.id)),
+      matches:carMatches(c), found:!!$("search").value.trim() && carMatches(c)
     })).filter(c => Number.isFinite(c.x) && Number.isFinite(c.y) && c.x >= 0 && c.x <= 100 && c.y >= 0 && c.y <= 100);
     const payload = {type:"BESICO_3D_CARS", cars:data, loaded:carsLoaded, editable:isAdmin() && !savingInProgress && !placementMode, printMode:printSelectionMode};
     const snapshot = JSON.stringify(payload);
@@ -2486,6 +2558,7 @@
     $("view3d").contentWindow.postMessage(payload, location.origin);
   }
   function updateViewMode() {
+    if (placementMode) setPanMap(false);
     if (placementMode || activeBranchId !== 1) viewMode = "2D";
     const use3d = viewMode === "3D";
     $("viewModeBar").style.display = activeBranchId === 1 ? "flex" : "none";
@@ -2493,8 +2566,10 @@
     $("mode3d").setAttribute("aria-pressed", String(use3d));
     $("modeHint").textContent = use3d ? "3D · Positionen vor dem Speichern in 2D prüfen" : "";
     $("view3d").style.display = use3d ? "block" : "none";
-    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=05-20261208";
+    $("expand3d").style.display = use3d ? "inline-block" : "none";
+    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=07-20261208";
     if (use3d) { mapWrapper.style.display = "none"; $("mapControls").style.display = "none"; }
+    if (!use3d) applyMapSize();
     send3dCars();
   }
   function selectViewMode(mode) {
@@ -2506,6 +2581,23 @@
   }
   $("mode2d").onclick = () => selectViewMode("2D");
   $("mode3d").onclick = () => selectViewMode("3D");
+  $("expand3d").onclick = async () => {
+    const frame = $("view3d"), button = $("expand3d");
+    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return; }
+    if (frame.classList.contains("large-view")) {
+      frame.classList.remove("large-view"); button.setAttribute("aria-pressed","false"); button.textContent="Großansicht"; return;
+    }
+    // Fullscreen the parking document, not the child frame: vehicle cards stay accessible.
+    if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
+      try { await document.documentElement.requestFullscreen(); frame.scrollIntoView({block:"start"}); return; } catch (_) {}
+    }
+    frame.classList.add("large-view"); button.setAttribute("aria-pressed","true"); button.textContent="Normalansicht";
+  };
+  document.addEventListener("fullscreenchange", () => {
+    const active = !!document.fullscreenElement;
+    $("expand3d").textContent = active ? "Vollbild beenden" : ($("view3d").classList.contains("large-view") ? "Normalansicht" : "Großansicht");
+    $("expand3d").setAttribute("aria-pressed", String(active || $("view3d").classList.contains("large-view")));
+  });
   window.addEventListener("message", event => {
     if (event.origin !== location.origin || event.source !== $("view3d").contentWindow) return;
     if (event.data?.type === "BESICO_3D_READY") { view3dReady = true; last3dPayload = ""; send3dCars(); }
@@ -2524,24 +2616,37 @@
       last3dPayload = ""; send3dCars();
     };
     const c = cars.find(c => String(c.id) === data.id && branchOf(c) === 1 && printableCar(c) && carMatches(c) && c.position_x != null && c.position_y != null);
-    if (!isAdmin() || viewMode !== "3D" || activeBranchId !== 1 || savingInProgress || refreshInProgress || placementMode || printSelectionMode || !c) return reply(false,"Änderung nicht möglich. Bitte erneut versuchen.");
-    const {x,y,rotation} = data;
-    if (![x,y,rotation].every(Number.isFinite) || x<0 || x>100 || y<0 || y>100 || rotation<0 || rotation>=360) return reply(false,"Ungültige Position.");
-    if (Math.abs(Number(c.position_x)-data.oldX)>0.0001 || Math.abs(Number(c.position_y)-data.oldY)>0.0001 || Number(c.rotation_deg||0)!==data.oldRotation) return reply(false,"Fahrzeug wurde bereits geändert. Bitte erneut versuchen.");
-    const positionChanged = Math.abs(x-data.oldX)>0.0001 || Math.abs(y-data.oldY)>0.0001;
-    const patch = positionChanged ? {position_x:x,position_y:y} : {};
-    if (rotation !== data.oldRotation) patch.rotation_deg = rotation;
+    if (!isAdmin() || viewMode !== "3D" || activeBranchId !== 1 || savingInProgress || placementMode || printSelectionMode || !c) return reply(false,"Änderung nicht möglich. Bitte erneut versuchen.");
+    const {x,y,rotation,oldX,oldY,oldRotation} = data;
+    if (![x,y,rotation,oldX,oldY,oldRotation].every(Number.isFinite) || x<0 || x>100 || y<0 || y>100 || rotation<0 || rotation>=360) return reply(false,"Ungültige Position.");
+    const norm = n => ((Number(n || 0)%360)+360)%360;
+    const close = (a,b) => a != null && b != null && Math.abs(Number(a)-Number(b)) <= .0001;
+    const unchanged = row => row && printableCar(row) && branchOf(row) === 1 && close(row.position_x,oldX) && close(row.position_y,oldY) && norm(row.rotation_deg) === norm(oldRotation);
+    if (!unchanged(c)) return reply(false,"Fahrzeug wurde bereits geändert. Bitte erneut versuchen.");
+    const positionChanged = !close(x,oldX) || !close(y,oldY);
+    const patch = positionChanged ? {position_x:Number(x.toFixed(4)),position_y:Number(y.toFixed(4))} : {};
+    if (rotation !== norm(oldRotation)) patch.rotation_deg = rotation;
     if (!Object.keys(patch).length) return reply(true,"Unverändert.");
-    if (positionChanged && !confirm("3D-Modell ist noch nicht exakt mit der 2D-Karte abgestimmt. Position für " + c.vin5 + " in beiden Ansichten ändern? Bitte danach in 2D prüfen.")) return reply(false,"Änderung abgebrochen.");
     savingInProgress = true;
+    let writeSent = false;
     try {
-      const filter = `cars?id=eq.${encodeURIComponent(c.id)}&branch_id=eq.1&position_x=eq.${encodeURIComponent(c.position_x)}&position_y=eq.${encodeURIComponent(c.position_y)}&rotation_deg=${c.rotation_deg == null ? "is.null" : "eq."+encodeURIComponent(c.rotation_deg)}`;
-      const response = await apiRequest(filter,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(patch)});
-      const updated = await response.json();
-      if (!Array.isArray(updated) || updated.length !== 1) throw new Error("Fahrzeug wurde geändert oder nicht gefunden.");
-      Object.assign(c,patch); lastCarsSnapshot = "";
+      if (positionChanged && !confirm("3D-Modell ist noch nicht exakt mit der 2D-Karte abgestimmt. Position für " + c.vin5 + " in beiden Ansichten ändern? Bitte danach in 2D prüfen.")) { reply(false,"Änderung abgebrochen."); return; }
+      // Do not rely on the proxy returning a representation for PATCH. Read before and after.
+      const fresh = (await fetchAllRows("cars","id.asc")).find(row => String(row.id) === data.id);
+      if (!unchanged(fresh)) throw new Error("Fahrzeug wurde bereits geändert oder verlegt. Bitte aktualisieren.");
+      if (!isAdmin() || viewMode !== "3D" || activeBranchId !== 1) throw new Error("Ansicht oder Anmeldung geändert.");
+      // Preserve conditional update to avoid overwriting a concurrent change.
+      const filter = `cars?id=eq.${encodeURIComponent(fresh.id)}&branch_id=eq.1&position_x=eq.${encodeURIComponent(fresh.position_x)}&position_y=eq.${encodeURIComponent(fresh.position_y)}&rotation_deg=${fresh.rotation_deg == null ? "is.null" : "eq."+encodeURIComponent(fresh.rotation_deg)}`;
+      await apiRequest(filter,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify(patch)});
+      writeSent = true;
+      const incoming = await fetchAllRows("cars","id.asc");
+      const updated = incoming.find(row => String(row.id) === data.id);
+      const verified = updated && printableCar(updated) && branchOf(updated) === 1 && Object.entries(patch).every(([key,value]) => key === "rotation_deg" ? norm(updated[key]) === value : close(updated[key],value));
+      cars = incoming; lastCarsSnapshot = "";
+      if (selectedCar) selectedCar = cars.find(row => String(row.id) === String(selectedCar.id)) || null;
+      if (!verified) throw new Error("Datenbank hat die neue Position/Drehung nicht bestätigt. Bitte erneut prüfen.");
       reply(true,"Gespeichert.");
-    } catch (error) { reply(false,"Speichern fehlgeschlagen: "+error.message); }
+    } catch (error) { reply(false,(writeSent ? "Speicherung nicht bestätigt: " : "Speichern fehlgeschlagen: ")+error.message); }
     finally { savingInProgress = false; last3dPayload = ""; renderCars(); await loadCars(true); }
   }
 
