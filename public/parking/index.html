@@ -553,6 +553,20 @@
       #printSheet th, #printSheet td { border:1px solid #555; }
       #printSheet th { background:#eee; }
     }
+    /* Map display controls: coordinates remain relative to the original image. */
+    main { max-width:none; }
+    #mapWrapper { overflow:auto; max-height:82vh; }
+    #mapStage { position:relative; width:var(--map-width,100%); max-width:none; }
+    #mapControls, #vehicleCounts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
+    #vehicleCounts span { background:white; border:1px solid #cbd5e1; border-radius:8px; padding:10px 14px; }
+    #vehicleCounts strong { font-size:19px; margin-left:6px; }
+    #mapControls button[aria-pressed="true"] { background:#12365a; color:white; }
+    #winterNotice { color:#92400e; background:#fff7ed; padding:8px; border-radius:7px; margin:8px 0; }
+    #mapWrapper.winter-preview .marker { cursor:pointer; }
+    @media (max-width:700px) {
+      #mapWrapper { max-height:66dvh; }
+      #mapStage { width:max(var(--map-min-width,1050px),var(--map-width,100%)); }
+    }
   </style>
 </head>
 
@@ -648,6 +662,19 @@
 
 <main>
   <div id="status">Fahrzeuge werden geladen...</div>
+  <div id="vehicleCounts" aria-label="Fahrzeugbestand am Standort">
+    <span>Fahrzeuge gesamt <strong id="countAll">–</strong></span>
+    <span>Auf dem Parkplatz <strong id="countParked" style="color:#166534">–</strong></span>
+    <span>Ohne Parkplatz <strong id="countOffsite" style="color:#a16207">–</strong></span>
+  </div>
+  <div id="mapControls" style="display:none">
+    <button id="summerMap" type="button" aria-pressed="true">☀ Sommer</button>
+    <button id="winterMap" type="button" aria-pressed="false">❄ Winter · Vorschau</button>
+    <button id="zoomOut" type="button" aria-label="Karte verkleinern">−</button>
+    <button id="zoomReset" type="button" aria-label="Zoom zurücksetzen">100 %</button>
+    <button id="zoomIn" type="button" aria-label="Karte vergrößern">+</button>
+  </div>
+  <div id="winterNotice" style="display:none">Winter-Vorschau: Fahrzeugpositionen sind noch nicht auf das neue Bild abgestimmt. Zum Verschieben oder Platzieren bitte Sommer wählen.</div>
 
   <div id="batterySummary" class="batterySummary" style="display:none"></div>
   <div id="placementMessage">
@@ -1024,6 +1051,9 @@
     } catch (error) { console.error("Standorte laden:", error); }
   }
   let cars = [];
+  let carsLoaded = false;
+  let winterPreview = false;
+  let mapZoom = 100;
   let batteryChecks = [];
   let externalReminderEvents = [];
   let reminderLoading = false;
@@ -1432,6 +1462,7 @@
 
     try {
       const incomingCars = await fetchAllRows("cars", "id.asc");
+      carsLoaded = true;
       const snapshot = JSON.stringify(incomingCars);
 
       if (force || snapshot !== lastCarsSnapshot) {
@@ -2421,13 +2452,56 @@
     try { window.focus(); window.print(); } catch (error) { endPrintList(); alert("Drucken fehlgeschlagen: " + error.message); }
   };
 
+  function isWinterPreview() { return activeBranchId === 1 && winterPreview && !placementMode; }
+  function updateMapZoom(next) {
+    if (dragInProgress || savingInProgress) return;
+    mapZoom = Math.max(100, Math.min(300, next));
+    const stage = $("mapStage");
+    stage.style.setProperty("--map-width", mapZoom + "%");
+    stage.style.setProperty("--map-min-width", (1050 * mapZoom / 100) + "px");
+    $("zoomReset").textContent = mapZoom + " %";
+    $("zoomOut").disabled = mapZoom <= 100;
+    $("zoomIn").disabled = mapZoom >= 300;
+    if (mapZoom === 100) { mapWrapper.scrollLeft = 0; mapWrapper.scrollTop = 0; }
+  }
+  function selectSeason(winter) {
+    if (activeBranchId !== 1 || dragInProgress || savingInProgress || placementMode) return;
+    winterPreview = winter;
+    renderCars();
+  }
+  $("summerMap").onclick = () => selectSeason(false);
+  $("winterMap").onclick = () => selectSeason(true);
+  $("zoomOut").onclick = () => updateMapZoom(mapZoom - 25);
+  $("zoomIn").onclick = () => updateMapZoom(mapZoom + 25);
+  $("zoomReset").onclick = () => updateMapZoom(100);
+  updateMapZoom(100);
+  $("parkingImage").addEventListener("error", () => {
+    if (!isWinterPreview()) return;
+    winterPreview = false;
+    renderCars();
+    setStatus("Winterbild konnte nicht geladen werden. Sommerkarte wiederhergestellt.");
+  });
+
   /* РИСУЕМ МАШИНЫ */
   function renderCars() {
     if (dragInProgress) return;
 
     markers.innerHTML = "";
     const isMap = activeBranchId === 1 || activeBranchId === 8;
-    $("parkingImage").src = activeBranchId === 8 ? "./chemnitz_karte.png" : "./parking.png?v=3";
+    const winter = isWinterPreview();
+    const imageSrc = activeBranchId === 8 ? "./chemnitz_karte.png" : winter ? "./parking_winter.png" : "./parking.png?v=3";
+    if ($("parkingImage").getAttribute("src") !== imageSrc) $("parkingImage").src = imageSrc;
+    $("mapControls").style.display = isMap ? "flex" : "none";
+    $("summerMap").style.display = $("winterMap").style.display = activeBranchId === 1 ? "inline-block" : "none";
+    $("summerMap").setAttribute("aria-pressed", String(!winter));
+    $("winterMap").setAttribute("aria-pressed", String(winter));
+    $("winterNotice").style.display = winter ? "block" : "none";
+    mapWrapper.classList.toggle("winter-preview", winter);
+    const active = cars.filter(car => (car.yard_status || "on_site") === "on_site" && branchOf(car) === activeBranchId);
+    const parked = active.filter(car => car.position_x != null && car.position_y != null).length;
+    $("countAll").textContent = carsLoaded ? active.length : "–";
+    $("countParked").textContent = carsLoaded ? parked : "–";
+    $("countOffsite").textContent = carsLoaded ? active.length - parked : "–";
     $("chemnitzPhotoWrap").style.display = "none";
     $("mapWrapper").style.display = isMap ? "block" : "none";
     $("branchList").style.display = isMap ? "none" : "block";
@@ -2497,7 +2571,7 @@
         visibleCount++;
       }
 
-      if (isAdmin() && !printSelectionMode) {
+      if (isAdmin() && !printSelectionMode && !winter) {
         enableDrag(marker, car);
       }
 
@@ -2810,6 +2884,7 @@
     pendingCar = null;
     printSelectionMode = false;
     existingPlacement = { id: car.id, branch: branchOf(car) };
+    winterPreview = false;
     placementMode = true;
     closePanels();
     $("placementMessage").textContent = `Fahrzeug ${car.vin5 || car.fahrnummer || ""}: freie Position auf dem Parkplatz anklicken.`;
@@ -3143,7 +3218,9 @@
         finally { savingInProgress = false; await loadCars(true); }
         return;
       }
+      winterPreview = false;
       placementMode = true;
+      renderCars();
       addPanel.style.display = "none";
 
       $("placementMessage").textContent =
@@ -3157,6 +3234,7 @@
   mapWrapper.addEventListener(
     "click",
     async event => {
+      if (isWinterPreview() || !$("parkingImage").complete || !$("parkingImage").naturalWidth) return;
       if (existingPlacement) {
         if (!isAdmin() || savingInProgress || !placementMode || event.target.closest(".marker")) return;
         if (existingPlacement.branch !== activeBranchId) { cancelExistingPlacement(); return; }
