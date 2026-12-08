@@ -100,7 +100,7 @@ footer {
 </script>
 </head>
 <body>
-<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>Testmodell · keine Live-Daten</small>
+<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.2 · Testmodell · keine Live-Daten</small>
 </header>
 <div id="toolbar">
 <button id="perspective">3D Ansicht</button>
@@ -129,6 +129,8 @@ try {
     const r = new T.WebGLRenderer({ antialias: true });
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
     r.shadowMap.enabled = true;
+    r.toneMapping = T.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.15;
     r.shadowMap.type = T.PCFSoftShadowMap;
     host.prepend(r.domElement);
     const controls = new OrbitControls(camera, r.domElement);
@@ -137,8 +139,8 @@ try {
     controls.minDistance = 15;
     controls.maxDistance = 350;
     controls.target.set(0, 0, 0);
-    scene.add(new T.HemisphereLight(0xe4f3ff, 0x69705d, 2.1));
-    const sun = new T.DirectionalLight(0xffefd8, 2.7);
+    scene.add(new T.HemisphereLight(0xe4f3ff, 0x69705d, 1.65));
+    const sun = new T.DirectionalLight(0xffefd8, 2.8);
     sun.position.set(-65, 110, -40);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -159,7 +161,7 @@ try {
         box(4, .025, .18, x, .11, 49, 0xf5f2e7);
         box(4, .025, .18, x, .11, -49, 0xf5f2e7);
     }
-    box(30, .15, 45, -46, .11, 9, 0x8c9d6d);
+    box(30, .15, 45, -46, .11, 9, 0x777d82);
     box(15, .15, 17, 25, .11, 19, 0x8c9d6d);
     box(25, 7, 48, 77, 3.5, 0, 0xb7c4ce);
     box(27, .5, 50, 77, 7.25, 0, 0x394550);
@@ -167,65 +169,169 @@ try {
         box(.15, 3.1, 3.5, 64.4, 2.5, z, 0x577c98);
     box(19, 5, 21, 59, 2.5, -25, 0xabb9c5);
     box(20, .4, 22, 59, 5.2, -25, 0x333e47);
-    // Three connected tensile roof bays; schematic dimensions.
-    const roofMat = new T.MeshStandardMaterial({ color: 0xb8d9f3, side: T.DoubleSide, roughness: .55 });
-    const peaks = [[-25, -8], [-15, 5], [-5, 18]];
-    for (let k = 0; k < peaks.length; k++) {
-        const [cx, cz] = peaks[k];
-        const verts = [], idx = [], n = 48, rings = 12;
-        for (let j = 0; j <= rings; j++) {
-            const u = j / rings;
-            for (let i = 0; i <= n; i++) {
-                const a = i / n * Math.PI * 2;
-                const rad = 1 - .19 * Math.sin(3 * a + .3);
-                const x = cx + u * 13 * rad * Math.cos(a), z = cz + u * 12 * rad * Math.sin(a);
-                const y = 3.1 + 7 * Math.pow(1 - u, .82) + u * 1.25 * Math.cos(3 * a + .3);
-                verts.push(x, y, z);
-            }
-        }
-        for (let j = 0; j < rings; j++)
-            for (let i = 0; i < n; i++) {
-                let a = j * (n + 1) + i, b = a + n + 1;
-                idx.push(a, b, a + 1, b, b + 1, a + 1);
-            }
-        const g = new T.BufferGeometry();
-        g.setAttribute('position', new T.Float32BufferAttribute(verts, 3));
-        g.setIndex(idx);
-        g.computeVertexNormals();
-        const mesh = new T.Mesh(g, roofMat);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        scene.add(mesh);
-        pole(cx, cz, 10.1);
-        for (let i = 0; i < 3; i++) {
-            let a = (i / 3) * Math.PI * 2 - .1;
-            pole(cx + 13 * Math.cos(a), cz + 12 * Math.sin(a), 4);
+    // One continuous membrane with three raised peaks.
+    const roofMat = new T.MeshStandardMaterial({ color: 0xb9d8ef, side: T.DoubleSide, roughness: .48 });
+    const vertices = [], indices = [], edgeA = [], edgeB = [];
+    const rows = 120, cols = 32;
+    const length = 52;
+    const dx = .60, dz = .80;
+    const peaks = [.17, .50, .83];
+    function membrane(t, v) {
+        const width = (7 + 4 * Math.pow(Math.cos(t * Math.PI * 3), 2)) * (0.65 + .35 * Math.sin(Math.PI * t));
+        const centerX = -15 + (t - .5) * length * dx;
+        const centerZ = 5 + (t - .5) * length * dz;
+        const peak = peaks.reduce((sum, p) => sum + Math.exp(-Math.pow((t - p) / .082, 2)), 0);
+        const rise = Math.pow(Math.max(0, 1 - Math.abs(v)), .8);
+        const y = 3.2 + 1.5 * Math.pow(Math.abs(v), 4) * Math.pow(Math.cos(t * Math.PI * 3), 2) + (1.1 + 5.3 * peak) * rise;
+        return new T.Vector3(centerX + v * width * dz, y, centerZ - v * width * dx);
+    }
+    for (let j = 0; j <= rows; j++) {
+        const t = j / rows;
+        edgeA.push(membrane(t, -1));
+        edgeB.push(membrane(t, 1));
+        for (let k = 0; k <= cols; k++) {
+            const p = membrane(t, k / cols * 2 - 1);
+            vertices.push(p.x, p.y, p.z);
         }
     }
-    for (let x = -85; x < 87; x += 8) {
-        pole(x, -57, 4);
-        ball(3.1, x, 4.7, -57, 0x477043);
+    for (let j = 0; j < rows; j++) {
+        for (let k = 0; k < cols; k++) {
+            const a = j * (cols + 1) + k, b = a + cols + 1;
+            indices.push(a, b, a + 1, b, b + 1, a + 1);
+        }
     }
-    for (const [x, z] of [[-56, 32], [-50, 35], [27, 29], [30, 25], [-61, -34]]) {
-        pole(x, z, 4);
-        ball(4, x, 5, z, 0x46673c);
+    const roofGeometry = new T.BufferGeometry();
+    roofGeometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
+    roofGeometry.setIndex(indices);
+    roofGeometry.computeVertexNormals();
+    const roof = new T.Mesh(roofGeometry, roofMat);
+    roof.castShadow = roof.receiveShadow = true;
+    scene.add(roof);
+    for (const edge of [edgeA, edgeB]) {
+        const cable = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(edge), 120, .09, 6, false), mat(0xe5e8eb));
+        scene.add(cable);
     }
+    for (const t of peaks) {
+        const p = membrane(t, 0);
+        pole(p.x, p.z, p.y);
+    }
+    for (const t of [0, .33, .67, 1]) {
+        for (const v of [-1, 1]) {
+            const p = membrane(t, v);
+            pole(p.x, p.z, p.y);
+        }
+    }
+
+    // Asphalt texture generated locally, no extra asset downloads.
+    const asphaltCanvas = document.createElement('canvas');
+    asphaltCanvas.width = asphaltCanvas.height = 256;
+    const ac = asphaltCanvas.getContext('2d');
+    const pixels = ac.createImageData(256, 256);
+    let seed = 41;
+    for (let k = 0; k < pixels.data.length; k += 4) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        const shade = 118 + (seed % 32);
+        pixels.data.set([shade, shade, shade, 255], k);
+    }
+    ac.putImageData(pixels, 0, 0);
+    const asphalt = new T.CanvasTexture(asphaltCanvas);
+    asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping;
+    asphalt.repeat.set(28, 19);
+    asphalt.colorSpace = T.SRGBColorSpace;
+    mats[0x777d82].map = asphalt;
+    mats[0x777d82].color.set(0xd0d0d0);
+    mats[0x777d82].needsUpdate = true;
+    // Curbs and pedestrian paths.
+    for (const z of [-42, 42]) box(130, .23, .42, 0, .12, z, 0xc3c4bf);
+    box(.42, .23, 83, -65, .12, 0, 0xc3c4bf);
+    box(.42, .23, 83, 65, .12, 0, 0xc3c4bf);
+    box(2.5, .15, 16, -18, .12, 33, 0xc1b6a4);
+    // Showroom entrance and a schematic BESICO sign.
+    box(.25, 3.5, 6, 64.2, 1.9, 0, 0x263e50);
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = 512; signCanvas.height = 128;
+    const sc = signCanvas.getContext('2d');
+    sc.fillStyle = '#12365a'; sc.fillRect(0, 0, 512, 128);
+    sc.fillStyle = '#fff'; sc.font = 'bold 76px Arial'; sc.textAlign = 'center';
+    sc.fillText('BESICO', 256, 90);
+    const signTexture = new T.CanvasTexture(signCanvas);
+    signTexture.colorSpace = T.SRGBColorSpace;
+    const sign = new T.Mesh(new T.PlaneGeometry(10, 2.5), new T.MeshBasicMaterial({map:signTexture}));
+    sign.rotation.y = -Math.PI / 2;
+    sign.position.set(64.15, 5.5, 0);
+    scene.add(sign);
+    // Trees with irregular crowns rather than single spheres.
+    function tree(x, z, size = 1) {
+        const trunk = new T.Mesh(new T.CylinderGeometry(.18*size,.30*size,4*size,8),mat(0x655341));
+        trunk.position.set(x,2*size,z); trunk.castShadow = true; scene.add(trunk);
+        for (let k = 0; k < 5; k++) {
+            const a = k * 2.4;
+            ball((2.1 + .22*(k%3))*size,x+Math.cos(a)*1.25*size,(4.1+(k%2)*.7)*size,z+Math.sin(a)*1.25*size,[0x41663b,0x527b41,0x385b34][k%3]);
+        }
+    }
+    for (let x = -85; x < 87; x += 8) tree(x, -57, .85 + ((x+85)%3)*.07);
+    for (const [x,z] of [[-60,36],[-52,38],[30,28],[33,24],[-61,-34]]) tree(x,z,1.05);
     const cars = [], labels = [];
     let showLabels = true;
     const palette = [0xffffff, 0x242b32, 0x9ca5ad, 0x235da9, 0xa92e30, 0xe6b62f];
-    function label(text, x, z) { const c = document.createElement('canvas'); c.width = 128; c.height = 48; const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 128, 48); ctx.fillStyle = '#142e49'; ctx.font = 'bold 30px Arial'; ctx.textAlign = 'center'; ctx.fillText(text, 64, 34); const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthTest: false })); s.position.set(x, 3.8, z); s.scale.set(4.5, 1.7, 1); s.renderOrder = 5; scene.add(s); labels.push(s); }
-    function car(x, z, i) { const group = new T.Group(); group.position.set(x, .12, z); const van = i % 7 === 0; const len = van ? 5.4 : 4.4; const color = palette[i % palette.length]; box(1.95, .7, len, 0, .65, 0, color, group); box(1.7, van ? 1.4 : .75, len * .58, 0, van ? 1.45 : 1.28, -.15, color, group); box(1.62, .12, len * .20, 0, van ? 1.99 : 1.66, .85, 0x344c61, group); box(1.62, .12, len * .16, 0, van ? 1.99 : 1.66, -1.05, 0x344c61, group); for (const xx of [-.96, .96])
-        for (const zz of [-len * .32, len * .32])
-            box(.25, .55, .72, xx, .4, zz, 0x1e2329, group); for (const xx of [-.64, .64])
-        box(.4, .13, .08, xx, .75, len / 2 + .03, 0xffffda, group); const vin = String(70001 + i); group.userData = { vin, model: van ? 'Ford Transit' : 'Ford Puma', demo: true }; scene.add(group); cars.push(group); label(vin, x, z); }
+    function label(text, x, z) {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 48;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(5, 6, 118, 36);
+        ctx.fillStyle = '#142e49'; ctx.font = 'bold 29px Arial'; ctx.textAlign = 'center';
+        ctx.fillText(text, 64, 34);
+        const sprite = new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c), transparent:true, depthTest:true}));
+        sprite.position.set(x, 2.8, z);
+        sprite.scale.set(3.2, 1.2, 1);
+        scene.add(sprite); labels.push(sprite);
+    }
+    const models = [
+        {name:'Ford Puma', len:4.2, height:1.55, width:1.82},
+        {name:'Ford Transit', len:5.7, height:2.55, width:2.05, van:true},
+        {name:'Ford Ranger', len:5.35, height:1.85, width:1.95, pickup:true},
+        {name:'Ford Kuga', len:4.6, height:1.7, width:1.88},
+        {name:'Ford Focus', len:4.4, height:1.48, width:1.82}
+    ];
+    function car(x, z, i) {
+        const group = new T.Group();
+        group.position.set(x, .12, z);
+        const spec = models[i % models.length];
+        const {len, height, width} = spec;
+        const color = palette[i % palette.length];
+        box(width, .68, len, 0, .66, 0, color, group);
+        const cabinLen = len * (spec.van ? .84 : spec.pickup ? .43 : .58);
+        const cabinZ = spec.pickup ? .65 : -.15;
+        box(width*.88, height-.9, cabinLen, 0, (height+.9)/2, cabinZ, color, group);
+        box(width*.82, height-.99, .07, 0, (height+.9)/2, cabinZ+cabinLen/2+.01, 0x253e50, group);
+        if (!spec.van) box(width*.82,height-.99,.07,0,(height+.9)/2,cabinZ-cabinLen/2-.01,0x253e50,group);
+        for (const side of [-1,1]) {
+            box(.035, (height-.9)*.58, cabinLen*.38, side*width*.445, height-.24, cabinZ+cabinLen*.16, 0x344c61, group);
+            if (!spec.van) box(.035,(height-.9)*.58,cabinLen*.35,side*width*.445,height-.24,cabinZ-cabinLen*.25,0x344c61,group);
+            for (const zz of [-len*.32,len*.32]) {
+                const wheel = new T.Mesh(new T.CylinderGeometry(.34,.34,.24,16),mat(0x1d2126));
+                wheel.rotation.z = Math.PI/2;
+                wheel.position.set(side*width*.48,.36,zz);
+                wheel.castShadow = true; group.add(wheel);
+                const rim = new T.Mesh(new T.CylinderGeometry(.18,.18,.025,12),mat(0xb7bdc2));
+                rim.rotation.z = Math.PI/2; rim.position.set(side*(width*.48+.13),.36,zz); group.add(rim);
+            }
+            box(.42,.14,.08,side*width*.32,.75,len/2+.02,0xfff5cc,group);
+            box(.32,.16,.08,side*width*.36,.75,-len/2-.02,0xb91c1c,group);
+        }
+        if (spec.pickup) box(width*.8,.06,len*.32,0,1.02,-len*.30,0x26323c,group);
+        const vin = String(70001+i);
+        group.userData = {vin, model:spec.name, demo:true};
+        scene.add(group); cars.push(group); label(vin,x,z);
+    }
     let i = 0;
     for (const z of [-32, -19, -6, 7])
-        for (let x = 5; x <= 48; x += 5.5)
+        for (let x = 12; x <= 50; x += 5.5)
             car(x, z, i++);
     for (const z of [-26, -15, -4, 7, 18, 29])
-        for (let x = -58; x <= -43; x += 5.5)
+        for (let x = -58; x <= -47; x += 5.5)
             car(x, z, i++);
-    for (let x = 0; x <= 16; x += 5.5)
+    for (let x = 9; x <= 20; x += 5.5)
         car(x, 33, i++);
     document.getElementById('count').textContent = cars.length + ' Testfahrzeuge';
     function view(top = false) { camera.position.set(top ? 0 : 105, top ? 165 : 100, top ? .01 : 125); controls.target.set(0, 0, 0); controls.update(); }
