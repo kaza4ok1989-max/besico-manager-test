@@ -565,6 +565,9 @@
       #mapWrapper { max-height:66dvh; }
       #mapStage { width:max(var(--map-min-width,1050px),var(--map-width,100%)); }
     }
+      #view3d { width:100%; height:76vh; border:1px solid #cbd5e1; border-radius:10px; }
+    #viewModeBar { display:flex; gap:8px; margin:8px 0; align-items:center; flex-wrap:wrap; }
+    #viewModeBar button[aria-pressed="true"] { background:#12365a; color:white; }
   </style>
 </head>
 
@@ -665,6 +668,7 @@
     <span>Auf dem Parkplatz <strong id="countParked" style="color:#166534">–</strong></span>
     <span>Ohne Parkplatz <strong id="countOffsite" style="color:#a16207">–</strong></span>
   </div>
+  <div id="viewModeBar" style="display:none"><button id="mode2d" type="button" aria-pressed="true">2D</button><button id="mode3d" type="button" aria-pressed="false">3D</button><small id="modeHint"></small></div>
   <div id="mapControls" style="display:none">
     <button id="zoomOut" type="button" aria-label="Karte verkleinern">−</button>
     <button id="zoomReset" type="button" aria-label="Zoom zurücksetzen">100 %</button>
@@ -687,6 +691,7 @@
     <div id="markers"></div>
     </div>
   </div>
+  <iframe id="view3d" title="Parkplatz 3D" style="display:none"></iframe>
   <div id="chemnitzPhotoWrap" style="display:none;margin-bottom:12px"><img src="./chemnitz_karte.png" alt="FordStore Chemnitz" style="display:block;width:100%;height:auto;border-radius:10px;border:1px solid #cbd5e1"></div>
   <div id="branchList"></div>
   <section id="offsiteSection" style="display:none;margin-top:14px;background:white;border:1px solid #cbd5e1;border-radius:10px;padding:12px"><h3 id="offsiteTitle">Fahrzeuge ohne Parkplatz</h3><p id="offsiteMessage" style="font-size:13px;color:#475569"></p><button id="offsiteResetFilters" type="button" style="display:none;margin-bottom:8px">Filter zurücksetzen</button><div id="offsiteList"></div></section>
@@ -1046,6 +1051,10 @@
     } catch (error) { console.error("Standorte laden:", error); }
   }
   let cars = [];
+  let viewMode = "2D";
+  let view3dReady = false;
+  let last3dPayload = "";
+  try { if (localStorage.getItem("besico-parking-view") === "3D") viewMode = "3D"; } catch {}
   let carsLoaded = false;
   let mapZoom = 100;
   let batteryChecks = [];
@@ -2402,6 +2411,7 @@
     $("printListMessage").textContent = selected.length + " Fahrzeuge ausgewählt." + (missing ? ` ${missing} nicht mehr verfügbar; werden nicht gedruckt. Bitte Liste prüfen oder leeren.` : "");
     $("printNow").disabled = !isAdmin() || !selected.length || missing > 0;
     $("printClear").disabled = !printCarIds.size;
+    send3dCars();
   }
   function togglePrintCar(car) {
     if (!isAdmin() || !printableCar(car)) return;
@@ -2461,6 +2471,49 @@
   $("zoomIn").onclick = () => updateMapZoom(mapZoom + 25);
   $("zoomReset").onclick = () => updateMapZoom(100);
   updateMapZoom(100);
+
+  function send3dCars() {
+    if (!view3dReady || viewMode !== "3D" || activeBranchId !== 1) return;
+    const data = cars.filter(c => printableCar(c) && branchOf(c) === 1 && c.position_x != null && c.position_y != null && carMatches(c)).map(c => ({
+      id:String(c.id), vin:c.vin5 || "", model:c.model || "", color:c.color || "White",
+      x:Number(c.position_x), y:Number(c.position_y), rotation:Number(c.rotation_deg || 0),
+      battery:isAdmin() ? batteryState(c).kind : "", selected:printCarIds.has(String(c.id))
+    })).filter(c => Number.isFinite(c.x) && Number.isFinite(c.y) && c.x >= 0 && c.x <= 100 && c.y >= 0 && c.y <= 100);
+    const payload = {type:"BESICO_3D_CARS", cars:data, loaded:carsLoaded};
+    const snapshot = JSON.stringify(payload);
+    if (snapshot === last3dPayload) return;
+    last3dPayload = snapshot;
+    $("view3d").contentWindow.postMessage(payload, location.origin);
+  }
+  function updateViewMode() {
+    if (placementMode || activeBranchId !== 1) viewMode = "2D";
+    const use3d = viewMode === "3D";
+    $("viewModeBar").style.display = activeBranchId === 1 ? "flex" : "none";
+    $("mode2d").setAttribute("aria-pressed", String(!use3d));
+    $("mode3d").setAttribute("aria-pressed", String(use3d));
+    $("modeHint").textContent = use3d ? "3D-Vorschau · Positionen nur in 2D ändern" : "";
+    $("view3d").style.display = use3d ? "block" : "none";
+    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=04";
+    if (use3d) { mapWrapper.style.display = "none"; $("mapControls").style.display = "none"; }
+    send3dCars();
+  }
+  function selectViewMode(mode) {
+    if (dragInProgress || savingInProgress || placementMode) return;
+    viewMode = mode;
+    try { localStorage.setItem("besico-parking-view", mode); } catch {}
+    last3dPayload = "";
+    renderCars();
+  }
+  $("mode2d").onclick = () => selectViewMode("2D");
+  $("mode3d").onclick = () => selectViewMode("3D");
+  window.addEventListener("message", event => {
+    if (event.origin !== location.origin || event.source !== $("view3d").contentWindow) return;
+    if (event.data?.type === "BESICO_3D_READY") { view3dReady = true; last3dPayload = ""; send3dCars(); }
+    if (event.data?.type === "BESICO_3D_SELECT" && viewMode === "3D" && activeBranchId === 1) {
+      const c = cars.find(c => String(c.id) === event.data.id && branchOf(c) === 1 && printableCar(c) && carMatches(c) && c.position_x != null && c.position_y != null);
+      if (c) showCar(c);
+    }
+  });
 
   /* РИСУЕМ МАШИНЫ */
   function renderCars() {
@@ -2588,6 +2641,7 @@
     visibleCount += offsite.length;
     refreshPrintUI();
     renderBatterySummary();
+    updateViewMode();
     setStatus(
       visibleCount +
       " Fahrzeug" +
@@ -2859,6 +2913,7 @@
     printSelectionMode = false;
     existingPlacement = { id: car.id, branch: branchOf(car) };
     placementMode = true;
+    if (viewMode === "3D") { viewMode = "2D"; renderCars(); }
     closePanels();
     $("placementMessage").textContent = `Fahrzeug ${car.vin5 || car.fahrnummer || ""}: freie Position auf dem Parkplatz anklicken.`;
     $("placementMessage").style.display = "block";
@@ -3192,6 +3247,7 @@
         return;
       }
       placementMode = true;
+    if (viewMode === "3D") { viewMode = "2D"; renderCars(); }
       renderCars();
       addPanel.style.display = "none";
 
@@ -3281,6 +3337,7 @@
         );
 
         placementMode = true;
+    if (viewMode === "3D") { viewMode = "2D"; renderCars(); }
 
         $("placementMessage").textContent =
           "Fehler beim Speichern. Bitte erneut auf den Parkplatz klicken.";
