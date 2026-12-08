@@ -100,7 +100,7 @@ footer {
 </script>
 </head>
 <body>
-<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.4 · Live-Ansicht im BESICO Manager</small>
+<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.5 · Fahrzeugsteuerung</small>
 </header>
 <div id="toolbar">
 <button id="perspective">3D Ansicht</button>
@@ -116,7 +116,7 @@ footer {
 </div>
 <div id="error">3D-Modell wird geladen …</div>
 </div>
-<footer>Linke Maustaste: drehen · Rechte Maustaste: verschieben · Mausrad: Zoom · Touch: drehen / zwei Finger zum Zoomen. Schematisches Modell, keine vermessene Fläche.</footer>
+<footer>Fahrzeug anklicken: Karte / Druckliste · Fahrzeug halten und ziehen: verschieben · Halten + ← / →: drehen · Freie Fläche: Kamera · Touch: Fahrzeug halten und ziehen. Schematisches Modell, keine vermessene Fläche.</footer>
 <script type="module">
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -329,7 +329,7 @@ try {
         const sprite = new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c), transparent:true, depthTest:true}));
         sprite.position.set(x, 2.8, z);
         sprite.scale.set(3.2, 1.2, 1);
-        scene.add(sprite); labels.push(sprite); sprite.visible = showLabels;
+        scene.add(sprite); labels.push(sprite); sprite.visible = showLabels; return sprite;
     }
     const models = [
         {name:'Ford Puma', len:4.2, height:1.55, width:1.82},
@@ -367,10 +367,16 @@ try {
         }
         if (spec.pickup) box(width*.8,.06,len*.32,0,1.02,-len*.30,0x26323c,group);
         group.userData = {id:data.id, vin:data.vin, model:data.model};
-        scene.add(group); cars.push(group); label(data.vin || "?",x,z,data.battery,data.selected);
+        scene.add(group); cars.push(group);
+        group.userData.data = data;
+        group.userData.label = label(data.vin || "?",x,z,data.battery,data.selected);
+        if (data.selected) {
+            const border = new T.Mesh(new T.RingGeometry(2.6,2.85,32), new T.MeshBasicMaterial({color:0x2563eb,side:T.DoubleSide}));
+            border.rotation.x = -Math.PI/2; border.position.y=.12; group.add(border); border.userData.selectionRing=true;
+        }
     }
     function replaceCars(data, loaded) {
-        for (const group of cars) { scene.remove(group); group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+        for (const group of cars) { scene.remove(group); group.traverse(o => { if (o.geometry) o.geometry.dispose(); if(o.userData.selectionRing) o.material.dispose(); }); }
         for (const sprite of labels) { scene.remove(sprite); sprite.material.map.dispose(); sprite.material.dispose(); }
         cars.length = 0; labels.length = 0;
         data.forEach((c,i) => car((c.x/100-.5)*130, (c.y/100-.5)*83, i, c));
@@ -378,7 +384,15 @@ try {
     }
     window.addEventListener('message', event => {
         if (event.origin !== location.origin || event.source !== window.parent || window.parent === window) return;
-        if (event.data?.type === 'BESICO_3D_CARS' && Array.isArray(event.data.cars)) replaceCars(event.data.cars, event.data.loaded);
+        if (event.data?.type === 'BESICO_3D_CARS' && Array.isArray(event.data.cars)) {
+            editable = event.data.editable === true; printMode = event.data.printMode === true;
+            if (operation || awaitingSave) queued = event.data; else replaceCars(event.data.cars,event.data.loaded);
+        }
+        if (event.data?.type === 'BESICO_3D_RESULT') {
+            awaitingSave=false; clearTimeout(saveTimer);
+            document.getElementById('info').textContent=event.data.message;
+            flushQueued();
+        }
     });
     document.getElementById('count').textContent = 'Bitte im BESICO Manager öffnen';
     function view(top = false) { camera.position.set(top ? -20 : 80, top ? 235 : 145, top ? .01 : 175); controls.target.set(-20, 0, 0); controls.update(); }
@@ -397,19 +411,78 @@ try {
         button.setAttribute('aria-pressed', String(!visible));
     };
     document.getElementById('labels').onclick = () => { showLabels = !showLabels; labels.forEach(s => s.visible = showLabels); };
-    let down;
+    let editable=false, printMode=false, operation=null, awaitingSave=false, queued=null, saveTimer=null;
     const ray = new T.Raycaster();
-    r.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
-    r.domElement.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5)
-        return; const b = r.domElement.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1), camera); const hit = ray.intersectObjects(cars, true)[0]; if (hit) {
-        let p = hit.object;
-        while (p && !p.userData.id)
-            p = p.parent;
-        if (p) {
-            document.getElementById('info').textContent = 'VIN: ' + p.userData.vin + ' · ' + p.userData.model;
-            if (window.parent !== window) window.parent.postMessage({type:'BESICO_3D_SELECT', id:p.userData.id}, location.origin);
+    const ground = new T.Plane(new T.Vector3(0,1,0),-.12);
+    const canvas = r.domElement;
+    canvas.tabIndex=0;
+    function flushQueued() { if (queued) { const data=queued; queued=null; replaceCars(data.cars,data.loaded); } }
+    function send(data) { if(window.parent!==window) window.parent.postMessage(data,location.origin); }
+    function pointRay(e) {
+        const b=canvas.getBoundingClientRect();
+        ray.setFromCamera(new T.Vector2((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1),camera);
+    }
+    function pick(e) {
+        pointRay(e);
+        for(const hit of ray.intersectObjects(cars,true)) {
+            let group=hit.object;
+            while(group && !group.userData.data) group=group.parent;
+            if(group) return group;
         }
-    } });
+        return null;
+    }
+    function syncLabel(group) { group.userData.label.position.x=group.position.x; group.userData.label.position.z=group.position.z; }
+    function restore(op) { op.group.position.copy(op.start); op.group.rotation.y=op.startAngle; syncLabel(op.group); }
+    canvas.addEventListener('pointerdown', e=>{
+        if(e.button!==0 || !e.isPrimary || operation || awaitingSave) return;
+        const group=pick(e); if(!group) return;
+        e.stopImmediatePropagation(); e.preventDefault(); controls.enabled=false;
+        canvas.focus({preventScroll:true}); canvas.setPointerCapture(e.pointerId);
+        pointRay(e); const hit=ray.ray.intersectPlane(ground,new T.Vector3());
+        operation={id:e.pointerId,group,start:group.position.clone(),startAngle:group.rotation.y,
+            x:e.clientX,y:e.clientY,rotation:Number(group.userData.data.rotation||0), moved:false, rotated:false,
+            touch:e.pointerType==='touch', armed:e.pointerType!=='touch', offset:hit?group.position.clone().sub(hit):null};
+        if(operation.touch) { const op=operation; op.timer=setTimeout(()=>{if(operation===op) op.armed=true;},500); }
+    },true);
+    canvas.addEventListener('pointermove',e=>{
+        const op=operation; if(!op || e.pointerId!==op.id) return;
+        e.stopImmediatePropagation(); e.preventDefault();
+        if(!editable || printMode || !op.offset) return;
+        if(Math.hypot(e.clientX-op.x,e.clientY-op.y)<5 && !op.moved) return;
+        if(!op.armed) {clearTimeout(op.timer); op.abandoned=true; return;}
+        if(op.abandoned) return;
+        pointRay(e); const hit=ray.ray.intersectPlane(ground,new T.Vector3()); if(!hit) return;
+        hit.add(op.offset); op.group.position.x=T.MathUtils.clamp(hit.x,-65,65); op.group.position.z=T.MathUtils.clamp(hit.z,-41.5,41.5); syncLabel(op.group); op.moved=true;
+    },true);
+    canvas.addEventListener('keydown',e=>{
+        const op=operation; if(!op || !editable || printMode || !op.armed || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
+        e.preventDefault(); e.stopPropagation();
+        op.rotation=((op.rotation+(e.key==='ArrowRight'?15:-15))%360+360)%360;
+        op.group.rotation.y=Math.PI-op.rotation*Math.PI/180; op.rotated=true;
+    });
+    function finish(e,cancel=false) {
+        const op=operation; if(!op || e.pointerId!==op.id) return;
+        e.stopImmediatePropagation(); clearTimeout(op.timer); operation=null; controls.enabled=true;
+        if(canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+        const d=op.group.userData.data;
+        if(cancel || op.abandoned || (!editable && (op.moved||op.rotated))) {restore(op); flushQueued(); return;}
+        if((op.moved||op.rotated) && editable && !printMode) {
+            awaitingSave=true;
+            send({type:'BESICO_3D_MOVE',id:d.id,x:op.moved?(op.group.position.x/130+.5)*100:d.x,y:op.moved?(op.group.position.z/83+.5)*100:d.y,rotation:op.rotation,oldX:d.x,oldY:d.y,oldRotation:Number(d.rotation||0)});
+            restore(op);
+            saveTimer=setTimeout(()=>{awaitingSave=false;flushQueued();document.getElementById('info').textContent='Keine Speicherbestätigung. Bitte aktualisieren.';},20000);
+        } else {
+            restore(op); flushQueued();
+            if(Math.hypot(e.clientX-op.x,e.clientY-op.y)<=5) {
+                document.getElementById('info').textContent='VIN: '+d.vin+' · '+d.model;
+                send({type:'BESICO_3D_SELECT',id:d.id});
+            }
+        }
+    }
+    canvas.addEventListener('pointerup',e=>finish(e),true);
+    canvas.addEventListener('pointercancel',e=>finish(e,true),true);
+    canvas.addEventListener('lostpointercapture',e=>finish(e,true),true);
+    window.addEventListener('blur',()=>{if(operation){const op=operation;operation=null;clearTimeout(op.timer);restore(op);controls.enabled=true;flushQueued();}});
     function resize() { camera.aspect = host.clientWidth / host.clientHeight; camera.updateProjectionMatrix(); r.setSize(host.clientWidth, host.clientHeight); }
     new ResizeObserver(resize).observe(host);
     resize();
