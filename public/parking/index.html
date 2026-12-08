@@ -2489,7 +2489,7 @@
     markers.innerHTML = "";
     const isMap = activeBranchId === 1 || activeBranchId === 8;
     const winter = isWinterPreview();
-    const imageSrc = activeBranchId === 8 ? "./chemnitz_karte.png" : winter ? "./parking_winter.png" : "./parking.png?v=3";
+    const imageSrc = activeBranchId === 8 ? "./chemnitz_karte.png" : winter ? "./parking_winter.png?v=20261208" : "./parking.png?v=3";
     if ($("parkingImage").getAttribute("src") !== imageSrc) $("parkingImage").src = imageSrc;
     $("mapControls").style.display = isMap ? "flex" : "none";
     $("summerMap").style.display = $("winterMap").style.display = activeBranchId === 1 ? "inline-block" : "none";
