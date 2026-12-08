@@ -100,7 +100,7 @@ footer {
 </script>
 </head>
 <body>
-<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.3 · Testmodell · keine Live-Daten</small>
+<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.4 · Live-Ansicht im BESICO Manager</small>
 </header>
 <div id="toolbar">
 <button id="perspective">3D Ansicht</button>
@@ -112,7 +112,7 @@ footer {
 <button id="labels">VIN ein / aus</button><span id="count" style="align-self:center"></span>
 </div>
 <div id="scene">
-<div id="info">Fahrzeug anklicken<br><small>Testdaten</small>
+<div id="info">Fahrzeug anklicken<br><small>Live-Daten nur im BESICO Manager</small>
 </div>
 <div id="error">3D-Modell wird geladen …</div>
 </div>
@@ -318,17 +318,18 @@ try {
     const cars = [], labels = [];
     let showLabels = true;
     const palette = [0xffffff, 0x242b32, 0x9ca5ad, 0x235da9, 0xa92e30, 0xe6b62f];
-    function label(text, x, z) {
+    function label(text, x, z, battery, selected) {
         const c = document.createElement('canvas');
         c.width = 128; c.height = 48;
         const ctx = c.getContext('2d');
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(5, 6, 118, 36);
+        ctx.fillStyle = selected ? '#93c5fd' : '#ffffff'; ctx.fillRect(5, 6, 118, 36);
+        if (battery) { ctx.fillStyle = ({ok:'#16a34a',due:'#d97706',none:'#64748b'})[battery] || '#dc2626'; ctx.fillRect(5,6,9,36); }
         ctx.fillStyle = '#142e49'; ctx.font = 'bold 29px Arial'; ctx.textAlign = 'center';
         ctx.fillText(text, 64, 34);
         const sprite = new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c), transparent:true, depthTest:true}));
         sprite.position.set(x, 2.8, z);
         sprite.scale.set(3.2, 1.2, 1);
-        scene.add(sprite); labels.push(sprite);
+        scene.add(sprite); labels.push(sprite); sprite.visible = showLabels;
     }
     const models = [
         {name:'Ford Puma', len:4.2, height:1.55, width:1.82},
@@ -337,12 +338,13 @@ try {
         {name:'Ford Kuga', len:4.6, height:1.7, width:1.88},
         {name:'Ford Focus', len:4.4, height:1.48, width:1.82}
     ];
-    function car(x, z, i) {
+    function car(x, z, i, data) {
         const group = new T.Group();
         group.position.set(x, .12, z);
-        const spec = models[i % models.length];
+        const spec = models.find(m => m.name === data.model) || (/Transit|Tourneo|Transporter/i.test(data.model) ? models[1] : /Ranger|F-150/i.test(data.model) ? models[2] : models[0]);
         const {len, height, width} = spec;
-        const color = palette[i % palette.length];
+        const color = ({White:0xffffff,Black:0x242b32,Gray:0x737b83,Silver:0xbac3cb,Blue:0x235da9,Red:0xa92e30,Yellow:0xe6b62f,Orange:0xe77b24,Green:0x36844b})[data.color] ?? 0xffffff;
+        group.rotation.y = Math.PI - (data.rotation || 0) * Math.PI / 180;
         box(width, .68, len, 0, .66, 0, color, group);
         const cabinLen = len * (spec.van ? .84 : spec.pickup ? .43 : .58);
         const cabinZ = spec.pickup ? .65 : -.15;
@@ -364,20 +366,21 @@ try {
             box(.32,.16,.08,side*width*.36,.75,-len/2-.02,0xb91c1c,group);
         }
         if (spec.pickup) box(width*.8,.06,len*.32,0,1.02,-len*.30,0x26323c,group);
-        const vin = String(70001+i);
-        group.userData = {vin, model:spec.name, demo:true};
-        scene.add(group); cars.push(group); label(vin,x,z);
+        group.userData = {id:data.id, vin:data.vin, model:data.model};
+        scene.add(group); cars.push(group); label(data.vin || "?",x,z,data.battery,data.selected);
     }
-    let i = 0;
-    for (const z of [-32, -19, -6, 7])
-        for (let x = 12; x <= 50; x += 5.5)
-            car(x, z, i++);
-    for (const z of [-26, -15, -4, 7, 18, 29])
-        for (let x = -58; x <= -47; x += 5.5)
-            car(x, z, i++);
-    for (let x = 9; x <= 20; x += 5.5)
-        car(x, 33, i++);
-    document.getElementById('count').textContent = cars.length + ' Testfahrzeuge';
+    function replaceCars(data, loaded) {
+        for (const group of cars) { scene.remove(group); group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+        for (const sprite of labels) { scene.remove(sprite); sprite.material.map.dispose(); sprite.material.dispose(); }
+        cars.length = 0; labels.length = 0;
+        data.forEach((c,i) => car((c.x/100-.5)*130, (c.y/100-.5)*83, i, c));
+        document.getElementById('count').textContent = loaded ? cars.length + ' Fahrzeuge angezeigt' : 'Fahrzeuge werden geladen …';
+    }
+    window.addEventListener('message', event => {
+        if (event.origin !== location.origin || event.source !== window.parent || window.parent === window) return;
+        if (event.data?.type === 'BESICO_3D_CARS' && Array.isArray(event.data.cars)) replaceCars(event.data.cars, event.data.loaded);
+    });
+    document.getElementById('count').textContent = 'Bitte im BESICO Manager öffnen';
     function view(top = false) { camera.position.set(top ? -20 : 80, top ? 235 : 145, top ? .01 : 175); controls.target.set(-20, 0, 0); controls.update(); }
     view();
     document.getElementById('perspective').onclick = () => view();
@@ -400,15 +403,18 @@ try {
     r.domElement.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5)
         return; const b = r.domElement.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1), camera); const hit = ray.intersectObjects(cars, true)[0]; if (hit) {
         let p = hit.object;
-        while (p && !p.userData.demo)
+        while (p && !p.userData.id)
             p = p.parent;
-        if (p)
-            document.getElementById('info').textContent = 'VIN: ' + p.userData.vin + ' · ' + p.userData.model + ' (Test)';
+        if (p) {
+            document.getElementById('info').textContent = 'VIN: ' + p.userData.vin + ' · ' + p.userData.model;
+            if (window.parent !== window) window.parent.postMessage({type:'BESICO_3D_SELECT', id:p.userData.id}, location.origin);
+        }
     } });
     function resize() { camera.aspect = host.clientWidth / host.clientHeight; camera.updateProjectionMatrix(); r.setSize(host.clientWidth, host.clientHeight); }
     new ResizeObserver(resize).observe(host);
     resize();
     err.remove();
+    if (window.parent !== window) window.parent.postMessage({type:"BESICO_3D_READY"}, location.origin);
     r.setAnimationLoop(() => { controls.update(); r.render(scene, camera); });
 }
 catch (e) {
