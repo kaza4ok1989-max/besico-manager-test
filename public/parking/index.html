@@ -2479,7 +2479,7 @@
       x:Number(c.position_x), y:Number(c.position_y), rotation:Number(c.rotation_deg || 0),
       battery:isAdmin() ? batteryState(c).kind : "", selected:printCarIds.has(String(c.id))
     })).filter(c => Number.isFinite(c.x) && Number.isFinite(c.y) && c.x >= 0 && c.x <= 100 && c.y >= 0 && c.y <= 100);
-    const payload = {type:"BESICO_3D_CARS", cars:data, loaded:carsLoaded};
+    const payload = {type:"BESICO_3D_CARS", cars:data, loaded:carsLoaded, editable:isAdmin() && !savingInProgress && !placementMode, printMode:printSelectionMode};
     const snapshot = JSON.stringify(payload);
     if (snapshot === last3dPayload) return;
     last3dPayload = snapshot;
@@ -2491,9 +2491,9 @@
     $("viewModeBar").style.display = activeBranchId === 1 ? "flex" : "none";
     $("mode2d").setAttribute("aria-pressed", String(!use3d));
     $("mode3d").setAttribute("aria-pressed", String(use3d));
-    $("modeHint").textContent = use3d ? "3D-Vorschau · Positionen nur in 2D ändern" : "";
+    $("modeHint").textContent = use3d ? "3D · Positionen vor dem Speichern in 2D prüfen" : "";
     $("view3d").style.display = use3d ? "block" : "none";
-    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=04";
+    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=05-20261208";
     if (use3d) { mapWrapper.style.display = "none"; $("mapControls").style.display = "none"; }
     send3dCars();
   }
@@ -2511,9 +2511,39 @@
     if (event.data?.type === "BESICO_3D_READY") { view3dReady = true; last3dPayload = ""; send3dCars(); }
     if (event.data?.type === "BESICO_3D_SELECT" && viewMode === "3D" && activeBranchId === 1) {
       const c = cars.find(c => String(c.id) === event.data.id && branchOf(c) === 1 && printableCar(c) && carMatches(c) && c.position_x != null && c.position_y != null);
-      if (c) showCar(c);
+      if (c && !savingInProgress && !placementMode) {
+        if (printSelectionMode) togglePrintCar(c); else showCar(c);
+      }
     }
+    if (event.data?.type === "BESICO_3D_MOVE") void save3dMove(event.data);
   });
+
+  async function save3dMove(data) {
+    const reply = (ok, message) => {
+      $("view3d").contentWindow.postMessage({type:"BESICO_3D_RESULT", ok, message}, location.origin);
+      last3dPayload = ""; send3dCars();
+    };
+    const c = cars.find(c => String(c.id) === data.id && branchOf(c) === 1 && printableCar(c) && carMatches(c) && c.position_x != null && c.position_y != null);
+    if (!isAdmin() || viewMode !== "3D" || activeBranchId !== 1 || savingInProgress || refreshInProgress || placementMode || printSelectionMode || !c) return reply(false,"Änderung nicht möglich. Bitte erneut versuchen.");
+    const {x,y,rotation} = data;
+    if (![x,y,rotation].every(Number.isFinite) || x<0 || x>100 || y<0 || y>100 || rotation<0 || rotation>=360) return reply(false,"Ungültige Position.");
+    if (Math.abs(Number(c.position_x)-data.oldX)>0.0001 || Math.abs(Number(c.position_y)-data.oldY)>0.0001 || Number(c.rotation_deg||0)!==data.oldRotation) return reply(false,"Fahrzeug wurde bereits geändert. Bitte erneut versuchen.");
+    const positionChanged = Math.abs(x-data.oldX)>0.0001 || Math.abs(y-data.oldY)>0.0001;
+    const patch = positionChanged ? {position_x:x,position_y:y} : {};
+    if (rotation !== data.oldRotation) patch.rotation_deg = rotation;
+    if (!Object.keys(patch).length) return reply(true,"Unverändert.");
+    if (positionChanged && !confirm("3D-Modell ist noch nicht exakt mit der 2D-Karte abgestimmt. Position für " + c.vin5 + " in beiden Ansichten ändern? Bitte danach in 2D prüfen.")) return reply(false,"Änderung abgebrochen.");
+    savingInProgress = true;
+    try {
+      const filter = `cars?id=eq.${encodeURIComponent(c.id)}&branch_id=eq.1&position_x=eq.${encodeURIComponent(c.position_x)}&position_y=eq.${encodeURIComponent(c.position_y)}&rotation_deg=${c.rotation_deg == null ? "is.null" : "eq."+encodeURIComponent(c.rotation_deg)}`;
+      const response = await apiRequest(filter,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(patch)});
+      const updated = await response.json();
+      if (!Array.isArray(updated) || updated.length !== 1) throw new Error("Fahrzeug wurde geändert oder nicht gefunden.");
+      Object.assign(c,patch); lastCarsSnapshot = "";
+      reply(true,"Gespeichert.");
+    } catch (error) { reply(false,"Speichern fehlgeschlagen: "+error.message); }
+    finally { savingInProgress = false; last3dPayload = ""; renderCars(); await loadCars(true); }
+  }
 
   /* РИСУЕМ МАШИНЫ */
   function renderCars() {
