@@ -101,7 +101,7 @@ footer {
 </script>
 </head>
 <body>
-<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.8 · Gemeinsame Karte</small>
+<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.9 · Kennzeichenwechsel</small>
 </header>
 <div id="toolbar">
 <button id="perspective">3D Ansicht</button>
@@ -355,7 +355,7 @@ try {
     }
     function label(text, data) {
         const sprite=makeSprite(256,96,ctx=>{
-            ctx.fillStyle=data.found?'#fef08a':data.selected?'#bfdbfe':'#fff';
+            ctx.fillStyle=data.kw==='done'?'#bbf7d0':data.kw==='open'?'#fef08a':data.found?'#fef08a':data.selected?'#bfdbfe':'#fff';
             ctx.fillRect(4,4,248,88); ctx.strokeStyle='#142e49'; ctx.lineWidth=7; ctx.strokeRect(4,4,248,88);
             ctx.fillStyle='#111827'; ctx.font='bold 65px Arial'; ctx.textAlign='center'; ctx.textBaseline='middle';
             ctx.fillText(text,128,50,232);
@@ -423,8 +423,8 @@ try {
         if (data.matches===false) group.traverse(o=>{
             if(o.isMesh) {o.material=o.material.clone(); o.material.transparent=true; o.material.opacity=.28; o.material.depthWrite=false; o.userData.ownMaterial=true; o.castShadow=false;}
         });
-        if (data.selected || data.found) {
-            const border = new T.Mesh(new T.RingGeometry(2.6,2.92,32), new T.MeshBasicMaterial({color:data.selected?0x2563eb:0xfacc15,side:T.DoubleSide}));
+        if (data.selected || data.found || data.kw) {
+            const border = new T.Mesh(new T.RingGeometry(2.6,2.92,32), new T.MeshBasicMaterial({color:data.kw==='done'?0x16a34a:data.kw==='open'?0xfacc15:data.selected?0x2563eb:0xfacc15,side:T.DoubleSide}));
             border.rotation.x = -Math.PI/2; border.position.y=.12; group.add(border); border.userData.selectionRing=true;
         }
     }
