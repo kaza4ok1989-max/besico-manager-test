@@ -581,6 +581,13 @@
     #mapWrapper.pan-active:active { cursor:grabbing; }
     #mapWrapper.pan-active .marker { pointer-events:none; }
     @media (max-width:700px) { #mapStage { width:var(--map-width,1050px); } }
+    #mapWrapper {height:76vh;max-height:none;overflow:auto;cursor:grab;}
+    #mapWrapper.map-panning {cursor:grabbing;}
+    #mapWrapper.placing {cursor:crosshair;}
+    #mapStage {width:var(--map-width,100%);margin-inline:auto;}
+    #mapWrapper .marker {cursor:pointer;}
+    #mapWrapper .marker.admin:active {cursor:grabbing;}
+    @media(max-width:700px){#mapWrapper{height:66dvh;max-height:none;}#mapStage{width:var(--map-width,100%);}}
   </style>
 </head>
 
@@ -683,13 +690,8 @@
   </div>
   <div id="viewModeBar" style="display:none"><button id="mode2d" type="button" aria-pressed="true">2D</button><button id="mode3d" type="button" aria-pressed="false">3D</button><button id="expand3d" type="button" aria-pressed="false" style="display:none">Großansicht</button><small id="modeHint"></small></div>
   <div id="mapControls" style="display:none">
-    <button id="zoomOut" type="button" aria-label="Karte verkleinern">−</button>
-    <button id="zoomReset" type="button" aria-label="Zoom zurücksetzen">100 %</button>
-    <button id="zoomIn" type="button" aria-label="Karte vergrößern">+</button>
-    <label>Kartenmaßstab <input id="mapZoomRange" type="range" min="50" max="300" step="1" value="100"></label>
-    <label>Fahrzeuggröße <input id="vehicleSize" type="range" min="50" max="150" step="5" value="100"> <output id="vehicleSizeValue">100 %</output></label>
     <button id="fitMap" type="button">Ganze Karte anzeigen</button>
-    <button id="panMap" type="button" aria-pressed="false">Karte verschieben</button>
+    <small>Freie Fläche ziehen · Mausrad: Zoom · Fahrzeug anklicken oder ziehen</small>
   </div>
 
   <div id="batterySummary" class="batterySummary" style="display:none"></div>
@@ -2473,75 +2475,59 @@
     try { window.focus(); window.print(); } catch (error) { endPrintList(); alert("Drucken fehlgeschlagen: " + error.message); }
   };
 
-  let fitMapActive = false;
-  let panMapActive = false;
+  let mapScale = 1;
   let panGesture = null;
-  function mapBaseWidth() {
-    const width = Math.max(1, (mapWrapper.offsetWidth ? mapWrapper.offsetWidth - 18 : mainFallbackWidth()));
-    return matchMedia('(max-width:700px)').matches ? Math.max(1050,width) : width;
+  function fitWidth() {
+    const image = $('parkingImage');
+    const width = Math.max(1, mapWrapper.clientWidth - 2);
+    const height = Math.max(1, mapWrapper.clientHeight - 2);
+    return image.naturalWidth && image.naturalHeight
+      ? Math.min(width, height * image.naturalWidth / image.naturalHeight) : width;
   }
-  function mainFallbackWidth() { return Math.max(1, document.querySelector('main').clientWidth - 24); }
   function applyMapSize() {
     if (mapWrapper.style.display === 'none') return;
-    const image = $('parkingImage');
-    const base = mapBaseWidth();
-    let width = base * mapZoom / 100;
-    if (fitMapActive && image.naturalWidth && image.naturalHeight) {
-      const maxHeight = parseFloat(getComputedStyle(mapWrapper).maxHeight);
-      width = Math.min(mapWrapper.clientWidth - 2, (Number.isFinite(maxHeight) ? maxHeight - 4 : innerHeight * .65) * image.naturalWidth / image.naturalHeight);
-    }
-    $('mapStage').style.setProperty('--map-width', Math.max(1,Math.floor(width)) + 'px');
-  }
-  function updateMapZoom(next) {
-    if (dragInProgress || savingInProgress || placementMode) return;
-    fitMapActive = false;
-    mapZoom = Math.max(50, Math.min(300, Number(next)));
-    $('zoomReset').textContent = mapZoom + ' %';
-    $('mapZoomRange').value = mapZoom;
-    $('zoomOut').disabled = mapZoom <= 50;
-    $('zoomIn').disabled = mapZoom >= 300;
-    applyMapSize();
-  }
-  $('zoomOut').onclick = () => updateMapZoom(mapZoom - 25);
-  $('zoomIn').onclick = () => updateMapZoom(mapZoom + 25);
-  $('zoomReset').onclick = () => { updateMapZoom(100); mapWrapper.scrollLeft=0; mapWrapper.scrollTop=0; };
-  $('mapZoomRange').oninput = e => updateMapZoom(e.target.value);
-  $('fitMap').onclick = () => {
-    if (dragInProgress || savingInProgress || placementMode) return;
-    fitMapActive=true; applyMapSize();
-    $('zoomReset').textContent='Ganze Karte';
-    mapWrapper.scrollLeft=0; mapWrapper.scrollTop=0;
-  };
-  $('vehicleSize').oninput = e => {
-    const n=Number(e.target.value)/100;
-    markers.style.setProperty('--vehicle-scale',n);
+    $('mapStage').style.setProperty('--map-width', Math.max(1, Math.floor(fitWidth() * mapScale)) + 'px');
+    // Keep vehicles and labels legible without scaling the entire interface.
+    const n = Math.max(.85, Math.min(1.35, Math.sqrt(mapScale)));
+    markers.style.setProperty('--vehicle-scale', n);
     markers.style.setProperty('--vin-offset', (19*n+4)+'px');
     markers.style.setProperty('--badge-offset', (11*n+2)+'px');
     markers.style.setProperty('--badge-top', (15*n+4)+'px');
-    $('vehicleSizeValue').textContent=e.target.value+' %';
-  };
-  function setPanMap(active) {
-    panMapActive=active;
-    mapWrapper.classList.toggle('pan-active',active);
-    $('panMap').setAttribute('aria-pressed',String(active));
-    $('panMap').textContent=active?'Verschieben aktiv':'Karte verschieben';
   }
-  $('panMap').onclick=()=>{if(!placementMode&&!dragInProgress&&!savingInProgress)setPanMap(!panMapActive);};
-  mapWrapper.addEventListener('pointerdown',e=>{
-    if(!panMapActive||placementMode||e.button!==0||!e.isPrimary)return;
+  $('fitMap').onclick = () => {
+    if (dragInProgress || savingInProgress || placementMode) return;
+    mapScale=1; applyMapSize(); mapWrapper.scrollLeft=0; mapWrapper.scrollTop=0;
+  };
+  mapWrapper.addEventListener('wheel', e => {
+    if (dragInProgress || savingInProgress || placementMode || panGesture) return;
+    e.preventDefault();
+    const old = $('parkingImage').getBoundingClientRect();
+    if (!old.width || !old.height) return;
+    const x=(e.clientX-old.left)/old.width, y=(e.clientY-old.top)/old.height;
+    mapScale=Math.max(.65,Math.min(5,mapScale*Math.exp(-Math.max(-120,Math.min(120,e.deltaY))*.0025)));
+    applyMapSize();
+    const now=$('parkingImage').getBoundingClientRect();
+    mapWrapper.scrollLeft += now.left + x*now.width - e.clientX;
+    mapWrapper.scrollTop += now.top + y*now.height - e.clientY;
+  }, {passive:false});
+  mapWrapper.addEventListener('pointerdown', e => {
+    if(placementMode || dragInProgress || savingInProgress || e.button!==0 || !e.isPrimary || e.pointerType==='touch' || e.target.closest('.marker')) return;
+    // Native touch scrolling remains available on the empty map.
     panGesture={id:e.pointerId,x:e.clientX,y:e.clientY,left:mapWrapper.scrollLeft,top:mapWrapper.scrollTop};
-    mapWrapper.setPointerCapture(e.pointerId);e.preventDefault();e.stopPropagation();
+    mapWrapper.setPointerCapture(e.pointerId); mapWrapper.classList.add('map-panning'); e.preventDefault();
   },true);
-  mapWrapper.addEventListener('pointermove',e=>{
-    if(panGesture?.id!==e.pointerId)return;
+  mapWrapper.addEventListener('pointermove', e => {
+    if(panGesture?.id!==e.pointerId) return;
     mapWrapper.scrollLeft=panGesture.left+panGesture.x-e.clientX;
-    mapWrapper.scrollTop=panGesture.top+panGesture.y-e.clientY;e.preventDefault();
+    mapWrapper.scrollTop=panGesture.top+panGesture.y-e.clientY; e.preventDefault();
   });
-  for(const name of ['pointerup','pointercancel','lostpointercapture']) mapWrapper.addEventListener(name,e=>{if(panGesture?.id===e.pointerId)panGesture=null;});
+  for(const name of ['pointerup','pointercancel','lostpointercapture']) mapWrapper.addEventListener(name,e=>{
+    if(panGesture?.id===e.pointerId) {panGesture=null;mapWrapper.classList.remove('map-panning');}
+  });
   $('parkingImage').addEventListener('load',applyMapSize);
   window.addEventListener('resize',applyMapSize);
-  new ResizeObserver(()=>{if(!dragInProgress&&!placementMode)applyMapSize();}).observe(document.querySelector('main'));
-  updateMapZoom(100);
+  new ResizeObserver(()=>{if(!dragInProgress&&!placementMode)applyMapSize();}).observe(mapWrapper);
+  applyMapSize();
 
   function send3dCars() {
     if (!view3dReady || viewMode !== "3D" || activeBranchId !== 1) return;
@@ -2558,16 +2544,16 @@
     $("view3d").contentWindow.postMessage(payload, location.origin);
   }
   function updateViewMode() {
-    if (placementMode) setPanMap(false);
+    mapWrapper.classList.toggle("placing", Boolean(placementMode));
     if (placementMode || activeBranchId !== 1) viewMode = "2D";
     const use3d = viewMode === "3D";
     $("viewModeBar").style.display = activeBranchId === 1 ? "flex" : "none";
     $("mode2d").setAttribute("aria-pressed", String(!use3d));
     $("mode3d").setAttribute("aria-pressed", String(use3d));
-    $("modeHint").textContent = use3d ? "3D · Positionen vor dem Speichern in 2D prüfen" : "";
+    $("modeHint").textContent = use3d ? "3D · Gemeinsame Fahrzeugpositionen" : "";
     $("view3d").style.display = use3d ? "block" : "none";
     $("expand3d").style.display = use3d ? "inline-block" : "none";
-    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=07-20261208";
+    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=08-20261209";
     if (use3d) { mapWrapper.style.display = "none"; $("mapControls").style.display = "none"; }
     if (!use3d) applyMapSize();
     send3dCars();
