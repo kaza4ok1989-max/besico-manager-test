@@ -588,7 +588,9 @@
     #mapWrapper .marker {cursor:pointer;}
     #mapWrapper .marker.admin:active {cursor:grabbing;}
     @media(max-width:700px){#mapWrapper{height:66dvh;max-height:none;}#mapStage{width:var(--map-width,100%);}}
-  </style>
+  
+#kwPanel{top:25px;max-width:680px} #kwRows{display:grid;gap:8px} .kwRow{border:1px solid #cbd5e1;border-radius:8px;padding:9px} .kwRow button{margin:4px 4px 0 0} .kwRow small{display:block;color:#475569} .kw-open{outline:3px solid #eab308!important;outline-offset:3px;border-radius:7px} .kw-done{outline:3px solid #16a34a!important;outline-offset:3px;border-radius:7px} .kw-dim{opacity:.28} .kw-open .carVin{background:#fef08a} .kw-done .carVin{background:#bbf7d0} #kwSelect[aria-pressed=true],#kwFocus[aria-pressed=true]{background:#854d0e;color:white} #kwNotice{font-size:13px;color:#92400e} #kwPanel textarea{width:100%;min-height:75px;font:inherit} .kw-mark{position:absolute;left:calc(50% - 24px);top:calc(50% - 23px);background:#facc15;color:#111;border:1px solid white;border-radius:50%;width:18px;height:18px;font:bold 12px/16px Arial;pointer-events:none} .kw-done .kw-mark{background:#16a34a;color:white}
+</style>
 </head>
 
 <body>
@@ -661,6 +663,7 @@
     <button id="externalBatteryButton" type="button" style="display:none">🔋 Ladung ohne Parkplatz</button>
     <button id="archiveButton" type="button" style="display:none">Archiv</button>
     <button id="manualRefreshButton" type="button">↻ Aktualisieren</button>
+    <button id="kwList" type="button" style="display:none">Kennzeichenwechsel (0)</button><button id="kwSelect" type="button" style="display:none" aria-pressed="false">Kennzeichen auswählen</button><button id="kwFocus" type="button" style="display:none" aria-pressed="false">Kennzeichen anzeigen</button>
     <button id="printSelectButton" type="button" aria-pressed="false" style="display:none">Fahrzeuge auswählen</button>
     <button id="printListButton" type="button" style="display:none">🖨 Druckliste (0)</button>
     <button id="excelExportButton" type="button" style="display:none">📥 Excel exportieren</button>
@@ -837,6 +840,7 @@
 </div>
 
 <!-- КАРТОЧКА МАШИНЫ -->
+<div id="kwPanel" class="panel"><button id="kwClose" class="closeButton" type="button">×</button><h2>Kennzeichenwechsel</h2><p id="kwCounts"></p><p id="kwNotice" role="status"></p><button id="kwMore" type="button">Fahrzeuge auf Karte auswählen</button> <button id="kwRefresh" type="button">↻ Aktualisieren</button><details><summary>VIN / Fahrzeugnummern aus Liste hinzufügen</summary><textarea id="kwInput" placeholder="Eine VIN oder Fahrzeugnummer pro Zeile"></textarea><button id="kwImport" type="button">Zur Liste hinzufügen</button></details><div id="kwRows"></div><button id="kwClearDone" type="button">Erledigte entfernen</button> <button id="kwClear" type="button">Liste leeren</button></div>
 <div id="printListPanel" class="panel">
   <button id="closePrintList" class="closeButton" type="button" aria-label="Druckliste schließen">×</button>
   <h2>Druckliste · Fahrzeuge</h2>
@@ -926,7 +930,8 @@
 
   <button id="assignExistingParking" class="fullButton" type="button" style="display:none;background:#16a34a;color:white;font-weight:bold">Auf Parkplatz setzen</button>
   <button id="removeExistingParking" class="fullButton" type="button" style="display:none;background:#fff7ed;color:#9a3412;font-weight:bold">Vom Parkplatz nehmen</button>
-  <button id="printAddCar" class="fullButton" type="button" style="background:#eaf2fa;color:#12365a;font-weight:bold;display:none">+ Zur Druckliste hinzufügen</button>
+  <button id="kwCard" class="fullButton" type="button" style="display:none">+ Kennzeichenwechsel</button>
+   <button id="printAddCar" class="fullButton" type="button" style="background:#eaf2fa;color:#12365a;font-weight:bold;display:none">+ Zur Druckliste hinzufügen</button>
   <div id="priceInfo" class="priceInfo">
     <strong>Preisstatus</strong>
     <div id="priceStatusText" style="margin:7px 0">Preis prüfen</div>
@@ -1087,6 +1092,7 @@
   let managerAuthorized = false;
   let selectedCar = null;
   let printSelectionMode = false;
+  let kwRows=new Map(), kwSelecting=false, kwFocused=false, kwBusy=false, kwLoading=false, kwLoaded=false, kwError="", kwEpoch=0;
   const printCarIds = new Set();
   let pendingCar = null;
   let placementMode = false;
@@ -1121,6 +1127,7 @@
   }
 
   function closePanels() {
+    $("kwPanel").style.display="none";
     $("printListPanel").style.display = "none";
     card.style.display = "none";
     addPanel.style.display = "none";
@@ -1163,6 +1170,8 @@
     $("printSelectButton").style.display = admin ? "inline-block" : "none";
     $("printListButton").style.display = admin ? "inline-block" : "none";
     if (!admin) { printSelectionMode = false; printCarIds.clear(); }
+    if (!kwAllowed()) {kwEpoch++;kwRows.clear();kwLoaded=false;kwSelecting=false;kwFocused=false;}
+    refreshKW(); void loadKW();
     refreshPrintUI();
     $("excelExportButton").style.display = admin ? "inline-block" : "none";
     $("excelImportButton").style.display = admin ? "inline-block" : "none";
@@ -2441,6 +2450,7 @@
   function setPrintSelectionMode(value) {
     if (!isAdmin() || dragInProgress || savingInProgress || placementMode) return false;
     printSelectionMode = value;
+    if(value) kwSelecting=false;
     closePanels();
     renderCars();
     return true;
@@ -2535,9 +2545,9 @@
       id:String(c.id), vin:c.vin5 || "", model:c.model || "", color:c.color || "White",
       x:Number(c.position_x), y:Number(c.position_y), rotation:Number(c.rotation_deg || 0),
       battery:isAdmin() ? batteryState(c).kind : "", selected:printCarIds.has(String(c.id)),
-      matches:carMatches(c), found:!!$("search").value.trim() && carMatches(c)
+      kw:kwState(c), matches:carMatches(c) && (!kwFocused || kwSelecting || kwRows.has(String(c.id))), found:!!$("search").value.trim() && carMatches(c)
     })).filter(c => Number.isFinite(c.x) && Number.isFinite(c.y) && c.x >= 0 && c.x <= 100 && c.y >= 0 && c.y <= 100);
-    const payload = {type:"BESICO_3D_CARS", cars:data, loaded:carsLoaded, editable:isAdmin() && !savingInProgress && !placementMode, printMode:printSelectionMode};
+    const payload = {type:"BESICO_3D_CARS", cars:data, loaded:carsLoaded, editable:isAdmin() && !savingInProgress && !placementMode, printMode:printSelectionMode || kwSelecting};
     const snapshot = JSON.stringify(payload);
     if (snapshot === last3dPayload) return;
     last3dPayload = snapshot;
@@ -2553,7 +2563,7 @@
     $("modeHint").textContent = use3d ? "3D · Gemeinsame Fahrzeugpositionen" : "";
     $("view3d").style.display = use3d ? "block" : "none";
     $("expand3d").style.display = use3d ? "inline-block" : "none";
-    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=08-20261209";
+    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=09-20261209";
     if (use3d) { mapWrapper.style.display = "none"; $("mapControls").style.display = "none"; }
     if (!use3d) applyMapSize();
     send3dCars();
@@ -2590,7 +2600,7 @@
     if (event.data?.type === "BESICO_3D_SELECT" && viewMode === "3D" && activeBranchId === 1) {
       const c = cars.find(c => String(c.id) === event.data.id && branchOf(c) === 1 && printableCar(c) && carMatches(c) && c.position_x != null && c.position_y != null);
       if (c && !savingInProgress && !placementMode) {
-        if (printSelectionMode) togglePrintCar(c); else showCar(c);
+        if (kwSelecting) void toggleKW(c); else if (printSelectionMode) togglePrintCar(c); else showCar(c);
       }
     }
     if (event.data?.type === "BESICO_3D_MOVE") void save3dMove(event.data);
@@ -2602,7 +2612,7 @@
       last3dPayload = ""; send3dCars();
     };
     const c = cars.find(c => String(c.id) === data.id && branchOf(c) === 1 && printableCar(c) && carMatches(c) && c.position_x != null && c.position_y != null);
-    if (!isAdmin() || viewMode !== "3D" || activeBranchId !== 1 || savingInProgress || placementMode || printSelectionMode || !c) return reply(false,"Änderung nicht möglich. Bitte erneut versuchen.");
+    if (!isAdmin() || viewMode !== "3D" || activeBranchId !== 1 || savingInProgress || placementMode || printSelectionMode || kwSelecting || !c) return reply(false,"Änderung nicht möglich. Bitte erneut versuchen.");
     const {x,y,rotation,oldX,oldY,oldRotation} = data;
     if (![x,y,rotation,oldX,oldY,oldRotation].every(Number.isFinite) || x<0 || x>100 || y<0 || y>100 || rotation<0 || rotation>=360) return reply(false,"Ungültige Position.");
     const norm = n => ((Number(n || 0)%360)+360)%360;
@@ -2719,12 +2729,12 @@
         visibleCount++;
       }
 
-      if (isAdmin() && !printSelectionMode) {
+      if (isAdmin() && !printSelectionMode && !kwSelecting) {
         enableDrag(marker, car);
       }
 
       marker.addEventListener("click", () => {
-        if (!dragging || printSelectionMode) {
+        if (!dragging || printSelectionMode || kwSelecting) {
           showCar(car);
         }
       });
@@ -2760,6 +2770,7 @@
       offsiteList.appendChild(row);
     }
     visibleCount += offsite.length;
+    refreshKW();
     refreshPrintUI();
     renderBatterySummary();
     updateViewMode();
@@ -3052,8 +3063,10 @@
 
   function showCar(car) {
     if (placementMode) return;
+    if (kwSelecting && kwAllowed()) { void toggleKW(car); return; }
     if (printSelectionMode && isAdmin()) { togglePrintCar(car); return; }
     selectedCar = car;
+    refreshKW();
     updateParkingPositionButtons(car);
     $("printAddCar").style.display = isAdmin() && printableCar(car) ? "block" : "none";
     refreshPrintUI();
@@ -3527,6 +3540,7 @@
     /* Проверяем изменения каждые 3 секунды. */
     setInterval(() => {
       loadCars();
+      void loadKW();
       if (isAdmin()) { loadBatteryChecks(); if ($("remindersPanel").style.display === "block") loadExternalReminders(); }
     }, AUTO_REFRESH_MS);
 
@@ -3535,15 +3549,86 @@
       "visibilitychange",
       () => {
         if (!document.hidden) {
-          loadCars(true);
+          loadCars(true); void loadKW();
         }
       }
     );
   }
 
   $("addCarButton").addEventListener("click", () => {
+    if (kwSelecting) setKWSelecting(false);
     if (printSelectionMode) setPrintSelectionMode(false);
   }, true);
+
+  // Shared Kennzeichenwechsel list. Only existing Manager authentication is used.
+  function kwAllowed(){return Boolean(managerAuthorized && managerToken);}
+  function kwState(c){return kwAllowed() && kwRows.has(String(c.id)) ? (kwRows.get(String(c.id)).erledigt ? "done":"open") : "";}
+  function kwButton(label,fn){const b=document.createElement("button");b.type="button";b.textContent=label;b.disabled=kwBusy||!kwLoaded;b.onclick=fn;return b;}
+  function refreshKW(){
+    const allowed=kwAllowed();
+    for(const id of ["kwList","kwSelect","kwFocus"]) $(id).style.display=allowed?"inline-block":"none";
+    if(!allowed) $("kwPanel").style.display="none";
+    const done=[...kwRows.values()].filter(r=>r.erledigt).length;
+    $("kwList").textContent=`Kennzeichenwechsel (${kwRows.size-done}/${kwRows.size})`;
+    $("kwSelect").textContent=kwSelecting?"Kennzeichen-Auswahl beenden":"Kennzeichen auswählen";
+    $("kwSelect").setAttribute("aria-pressed",String(kwSelecting));
+    $("kwFocus").setAttribute("aria-pressed",String(kwFocused));
+    $("kwFocus").textContent=kwFocused?"Alle Fahrzeuge anzeigen":"Kennzeichen anzeigen";
+    $("kwCounts").textContent=`Gesamt: ${kwRows.size} · Offen: ${kwRows.size-done} · Erledigt: ${done}`;
+    $("kwNotice").textContent=kwError || (kwBusy?"Wird gespeichert …":kwLoaded?"PC / Smartphone · automatisch synchronisiert":"Liste wird geladen …");
+    $("kwCard").style.display=allowed&&printableCar(selectedCar)?"block":"none";
+    $("kwCard").textContent=selectedCar&&kwRows.has(String(selectedCar.id))?"Aus Kennzeichenwechsel entfernen":"+ Kennzeichenwechsel";
+    for(const id of ["kwSelect","kwMore","kwImport","kwCard","kwClear","kwClearDone"]) $(id).disabled=kwBusy||!kwLoaded;
+    document.querySelectorAll("[data-print-car-id]").forEach(el=>{
+      const r=kwRows.get(el.dataset.printCarId);el.classList.toggle("kw-open",allowed&&!!r&&!r.erledigt);el.classList.toggle("kw-done",allowed&&!!r&&r.erledigt);el.classList.toggle("kw-dim",allowed&&kwFocused&&!kwSelecting&&!r);
+      if(el.classList.contains("marker")){let dot=el.querySelector(".kw-mark");if(r&&allowed){if(!dot){dot=document.createElement("span");dot.className="kw-mark";el.appendChild(dot);}dot.textContent=r.erledigt?"✓":"K";}else if(dot)dot.remove();}
+    });
+    if($("kwPanel").style.display!=="block")return;
+    const rows=$("kwRows");rows.replaceChildren();
+    for(const [id,r] of [...kwRows].sort((a,b)=>Number(a[1].erledigt)-Number(b[1].erledigt))){
+      const c=cars.find(c=>String(c.id)===id);const row=document.createElement("div");row.className="kwRow";
+      const title=document.createElement("strong");title.textContent=(r.erledigt?"✓ ":"🟡 ")+(c?`${c.vin5||"—"} · ${c.model||"Fahrzeug"}`:`Fahrzeug ${id}`);row.appendChild(title);
+      const info=document.createElement("small");info.textContent=c?`${c.fahrnummer||"—"} · ${branchName(branchOf(c))}${!printableCar(c)?" · Archiv":c.position_x==null||c.position_y==null?" · Ohne Parkplatz":""}`:"Fahrzeug nicht geladen";row.appendChild(info);
+      row.append(kwButton(r.erledigt?"Rückgängig":"✓ Kennzeichen gewechselt",()=>void changeKW(id,"PATCH",{erledigt:!r.erledigt,erledigt_am:r.erledigt?null:new Date().toISOString()})),kwButton("Entfernen",()=>void changeKW(id,"DELETE")));
+      if(c&&printableCar(c)&&c.position_x!=null&&c.position_y!=null&&[1,8].includes(branchOf(c)))row.appendChild(kwButton("Auf Karte zeigen",()=>showKWCar(c)));
+      rows.appendChild(row);
+    }
+  }
+  async function loadKW(force=false){
+    if(!kwAllowed()||kwLoading||kwBusy||(!force&&(document.hidden||dragInProgress||savingInProgress)))return;
+    kwLoading=true;const epoch=kwEpoch,token=managerToken;
+    try{const data=await fetchAllRows("kennzeichenwechsel","car_id.asc");if(epoch!==kwEpoch||token!==managerToken||!kwAllowed())return;
+      const next=new Map(data.map(r=>[String(r.car_id),r]));const changed=JSON.stringify([...next])!==JSON.stringify([...kwRows]);kwRows=next;kwLoaded=true;kwError="";refreshKW();if(changed)send3dCars();
+    }catch(e){if(epoch===kwEpoch){kwLoaded=false;kwError="Kennzeichenliste konnte nicht geladen werden: "+e.message;refreshKW();}}finally{kwLoading=false;}
+  }
+  async function kwWrite(work){
+    if(!kwAllowed()||kwBusy||kwLoading||!kwLoaded)return;
+    kwBusy=true;kwError="";refreshKW();const epoch=kwEpoch;
+    let error="";try{await work();}catch(e){error="Speichern fehlgeschlagen: "+e.message;}
+    finally{kwBusy=false;if(epoch===kwEpoch){await loadKW(true);if(error){kwError=error;refreshKW();alert(error);}}}
+  }
+  async function changeKW(id,method,body){
+    await kwWrite(async()=>{await apiRequest("kennzeichenwechsel?car_id=eq."+encodeURIComponent(id),{method,body:body?JSON.stringify(body):undefined});});
+  }
+  async function addKW(carsToAdd){
+    const fresh=carsToAdd.filter(c=>printableCar(c)&&!kwRows.has(String(c.id)));
+    if(!fresh.length)return;
+    await kwWrite(async()=>{await apiRequest("kennzeichenwechsel?on_conflict=car_id",{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=minimal"},body:JSON.stringify(fresh.map(c=>({car_id:c.id})))});});
+  }
+  async function toggleKW(c){if(!kwAllowed()||!printableCar(c))return;const id=String(c.id);if(kwRows.has(id))await changeKW(id,"DELETE");else await addKW([c]);}
+  function setKWSelecting(value){if(!kwAllowed()||dragInProgress||savingInProgress||placementMode||!kwLoaded)return;kwSelecting=value;if(value){printSelectionMode=false;kwFocused=true;closePanels();}renderCars();}
+  function showKWCar(c){kwSelecting=false;kwFocused=true;printSelectionMode=false;closePanels();activeBranchId=branchOf(c);$("branchSelect").value=String(activeBranchId);for(const id of ["preisFilter","fahrzeugartFilter","modelFilter","colorFilter","batteryFilter"])$(id).value="";$("search").value=c.vin_full||c.vin5||c.fahrnummer||"";viewMode="2D";renderCars();const el=[...markers.children].find(m=>m.dataset.printCarId===String(c.id));if(el)el.scrollIntoView({block:"center",inline:"center"});}
+  $("kwList").onclick=()=>{if(!kwAllowed())return;kwSelecting=false;printSelectionMode=false;kwFocused=true;closePanels();renderCars();$("kwPanel").style.display="block";refreshKW();void loadKW(true);};
+  $("kwClose").onclick=()=>{$("kwPanel").style.display="none";};
+  $("kwMore").onclick=()=>setKWSelecting(true);
+  $("kwSelect").onclick=()=>setKWSelecting(!kwSelecting);
+  $("kwFocus").onclick=()=>{kwFocused=!kwFocused;refreshKW();send3dCars();};
+  $("kwRefresh").onclick=()=>void loadKW(true);
+  $("kwCard").onclick=()=>{if(selectedCar)void toggleKW(selectedCar);};
+  $("kwImport").onclick=async()=>{const entries=[...new Set($("kwInput").value.split(/[\n\t;,]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))];const found=[],missing=[];for(const x of entries){const hits=cars.filter(c=>printableCar(c)&&[c.vin5,c.vin_full,c.fahrnummer].some(v=>String(v||"").trim().toUpperCase()===x));if(hits.length===1)found.push(hits[0]);else missing.push(x+(hits.length>1?" (mehrdeutig)":" (nicht gefunden)"));}await addKW([...new Map(found.map(c=>[String(c.id),c])).values()]);if(missing.length)alert(missing.join("\n"));};
+  async function clearKW(onlyDone){const ids=[...kwRows].filter(([id,r])=>!onlyDone||r.erledigt).map(([id])=>id);if(!ids.length||!confirm(`${ids.length} Einträge aus der Kennzeichenliste entfernen?`))return;await kwWrite(async()=>{for(const id of ids)await apiRequest("kennzeichenwechsel?car_id=eq."+encodeURIComponent(id)+(onlyDone?"&erledigt=eq.true":""),{method:"DELETE"});});}
+  $("kwClear").onclick=()=>void clearKW(false);$("kwClearDone").onclick=()=>void clearKW(true);
+
   start();
 </script>
 
