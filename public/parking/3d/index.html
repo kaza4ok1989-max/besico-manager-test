@@ -101,20 +101,12 @@ footer {
 </script>
 </head>
 <body>
-<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.7 · Fahrzeugsteuerung</small>
+<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V0.8 · Gemeinsame Karte</small>
 </header>
 <div id="toolbar">
 <button id="perspective">3D Ansicht</button>
 <button id="top">Draufsicht</button>
-<button id="plus">＋</button>
-<button id="minus">−</button>
-<button id="reset">Ansicht zurücksetzen</button>
 <button id="fit3d">Ganze Karte anzeigen</button>
-<label style="align-self:center">Kartenmaßstab <input id="zoom3d" type="range" min="50" max="300" value="100"> <output id="zoom3dValue">100 %</output></label>
-<label style="align-self:center">Fahrzeuggröße <input id="size3d" type="range" min="50" max="150" step="5" value="100"> <output id="size3dValue">100 %</output></label>
-<button id="panMode" aria-pressed="false">✥ Karte verschieben</button>
-<button id="panLeft" title="Karte nach links">←</button><button id="panUp" title="Karte nach oben">↑</button><button id="panDown" title="Karte nach unten">↓</button><button id="panRight" title="Karte nach rechts">→</button>
-<button id="canopy" aria-pressed="false">Zeltdach ausblenden</button>
 <button id="labels">VIN ein / aus</button><span id="count" style="align-self:center"></span>
 </div>
 <div id="scene">
@@ -122,7 +114,7 @@ footer {
 </div>
 <div id="error">3D-Modell wird geladen …</div>
 </div>
-<footer>Fahrzeug anklicken: Karte / Druckliste · Fahrzeug halten und ziehen: verschieben · Halten + ← / →: drehen · Rechte Maustaste oder Karte verschieben: Kamera verschieben · Freie Fläche: Kamera drehen · Touch: Fahrzeug halten und ziehen. Schematisches Modell, keine vermessene Fläche.</footer>
+<footer>Freie Fläche + linke Maustaste: Karte verschieben · Rechte Maustaste: drehen · Mausrad: Zoom · Fahrzeug anklicken oder ziehen · Fahrzeug halten + ← / →: drehen. Fotobasierte 3D-Ansicht.</footer>
 <script type="module">
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -143,6 +135,12 @@ try {
     host.prepend(r.domElement);
     const controls = new OrbitControls(camera, r.domElement);
     controls.enableDamping = true;
+    controls.mouseButtons.LEFT=T.MOUSE.PAN;
+    controls.mouseButtons.RIGHT=T.MOUSE.ROTATE;
+    controls.touches.ONE=T.TOUCH.PAN;
+    controls.touches.TWO=T.TOUCH.DOLLY_ROTATE;
+    controls.screenSpacePanning=true;
+    controls.zoomToCursor=true;
     controls.maxPolarAngle = Math.PI / 2 - .06;
     controls.minDistance = 15;
     controls.maxDistance = 350;
@@ -322,6 +320,27 @@ try {
     }
     for (let x = -85; x < 87; x += 8) tree(x, -57, .85 + ((x+85)%3)*.07);
     for (const [x,z] of [[-60,36],[-52,38],[30,28],[33,24],[-61,-34]]) tree(x,z,1.05);
+    const MAP_WIDTH=130;
+    let mapDepth=83, photoReady=false;
+    const schematic=scene.children.filter(o=>o.isMesh || o.isGroup);
+    function toWorld(x,y) {return [(x/100-.5)*MAP_WIDTH,(y/100-.5)*mapDepth];}
+    function toPercent(x,z) {return [(x/MAP_WIDTH+.5)*100,(z/mapDepth+.5)*100];}
+    // The original 2D photograph defines the same extent and axis directions.
+    function loadPhoto() {
+        return new Promise(resolve=>{
+            new T.TextureLoader().load('../parking.png?v=3', texture=>{
+                mapDepth=MAP_WIDTH*texture.image.height/texture.image.width;
+                texture.colorSpace=T.SRGBColorSpace;
+                texture.anisotropy=Math.min(8,r.capabilities.getMaxAnisotropy());
+                const plane=new T.Mesh(new T.PlaneGeometry(MAP_WIDTH,mapDepth),new T.MeshBasicMaterial({map:texture,toneMapped:false}));
+                plane.rotation.x=-Math.PI/2; plane.position.y=.09; scene.add(plane);
+                const shadow=new T.Mesh(new T.PlaneGeometry(MAP_WIDTH,mapDepth),new T.ShadowMaterial({opacity:.18}));
+                shadow.rotation.x=-Math.PI/2;shadow.position.y=.095;shadow.receiveShadow=true;scene.add(shadow);
+                schematic.forEach(o=>o.visible=false);
+                photoReady=true;resolve(true);
+            },undefined,()=>resolve(false));
+        });
+    }
     const cars = [], labels = [];
     let vehicleScale = 1;
     let showLabels = true;
@@ -357,7 +376,7 @@ try {
             ctx.fillStyle='#facc15';ctx.fill();ctx.strokeStyle='#1e293b';ctx.lineWidth=5;ctx.stroke();
         }); sprite.renderOrder=12; return sprite;
     }
-    function carAngle(rotation) { return -(Number(rotation)||0)*Math.PI/180; }
+    function carAngle(rotation) { return Math.PI - (Number(rotation)||0)*Math.PI/180; }
     const models = [
         {name:'Ford Puma', len:4.2, height:1.55, width:1.82},
         {name:'Ford Transit', len:5.7, height:2.55, width:2.05, van:true},
@@ -410,16 +429,17 @@ try {
         }
     }
     function replaceCars(data, loaded) {
+        clearHover();
         for (const group of cars) { scene.remove(group); group.traverse(o => { if (o.geometry) o.geometry.dispose(); if(o.userData.selectionRing || o.userData.ownMaterial) o.material.dispose(); }); }
         for (const sprite of labels) { scene.remove(sprite); sprite.material.map.dispose(); sprite.material.dispose(); }
         cars.length = 0; labels.length = 0;
-        data.forEach((c,i) => car((c.x/100-.5)*130, (c.y/100-.5)*83, i, c));
+        data.forEach((c,i) => {const [x,z]=toWorld(c.x,c.y); car(x,z,i,c);});
         document.getElementById('count').textContent = loaded ? cars.length + ' Fahrzeuge · ' + data.filter(c=>c.matches!==false).length + ' passend' : 'Fahrzeuge werden geladen …';
     }
     window.addEventListener('message', event => {
         if (event.origin !== location.origin || event.source !== window.parent || window.parent === window) return;
         if (event.data?.type === 'BESICO_3D_CARS' && Array.isArray(event.data.cars)) {
-            editable = event.data.editable === true; printMode = event.data.printMode === true;
+            editable = photoReady && event.data.editable === true; printMode = event.data.printMode === true;
             if (operation || awaitingSave) queued = event.data; else replaceCars(event.data.cars,event.data.loaded);
         }
         if (event.data?.type === 'BESICO_3D_RESULT') {
@@ -429,76 +449,34 @@ try {
         }
     });
     document.getElementById('count').textContent = 'Bitte im BESICO Manager öffnen';
-    let zoomBase=1;
-    function updateZoomDisplay() {
-        const distance=camera.position.distanceTo(controls.target);
-        const percent=Math.max(50,Math.min(300,Math.round(100*zoomBase/distance)));
-        document.getElementById('zoom3d').value=percent;
-        document.getElementById('zoom3dValue').textContent=percent+' %';
-    }
-    function setZoomBase() {
-        zoomBase=camera.position.distanceTo(controls.target);
-        controls.minDistance=zoomBase/3; controls.maxDistance=zoomBase*2;
-        camera.far=Math.max(1000,zoomBase*4);camera.updateProjectionMatrix();
-        controls.update();updateZoomDisplay();
-    }
-    function view(top = false) {
-        camera.position.set(top ? -20 : 80, top ? 235 : 145, top ? .01 : 175);
-        controls.target.set(-20, 0, 0);setZoomBase();
-    }
-    function fit3d() {
+    function fit3d(top=true) {
         const aspect=Math.max(.15,host.clientWidth/Math.max(1,host.clientHeight));
-        const distance=Math.max(63,117.5/aspect)*1.12/Math.tan(T.MathUtils.degToRad(camera.fov/2));
-        controls.target.set(-22.5,0,0);camera.position.set(-22.5,distance,.01);setZoomBase();
+        const halfFov=T.MathUtils.degToRad(camera.fov/2);
+        const radius=Math.hypot(MAP_WIDTH,mapDepth)/2;
+        const distance=Math.max(radius/Math.sin(halfFov),radius/Math.sin(Math.atan(Math.tan(halfFov)*aspect)))*1.12;
+        controls.target.set(0,0,0);
+        if(top) camera.position.set(0,distance,.01);
+        else camera.position.set(0,distance*.78,distance*.625);
+        controls.minDistance=10;controls.maxDistance=distance*2.5;
+        camera.far=Math.max(1000,distance*5);camera.updateProjectionMatrix();controls.update();
     }
+    function view(top=false){fit3d(top);}
     view();
-    controls.addEventListener('change',updateZoomDisplay);
-    document.getElementById('perspective').onclick = () => view();
-    document.getElementById('top').onclick = () => view(true);
-    document.getElementById('reset').onclick = () => view();
-    document.getElementById('fit3d').onclick = fit3d;
-    function zoom(f) { camera.position.sub(controls.target).multiplyScalar(f).add(controls.target); controls.update();updateZoomDisplay(); }
-    document.getElementById('plus').onclick = () => zoom(.8);
-    document.getElementById('minus').onclick = () => zoom(1.25);
-    document.getElementById('zoom3d').oninput=e=>{const target=zoomBase*100/Number(e.target.value);zoom(target/camera.position.distanceTo(controls.target));};
-    document.getElementById('size3d').oninput=e=>{
-        vehicleScale=Number(e.target.value)/100;
-        cars.forEach(group=>group.scale.setScalar(vehicleScale));
-        document.getElementById('size3dValue').textContent=e.target.value+' %';
-    };
-    document.getElementById('canopy').onclick = () => {
-        const visible = !roof.visible;
-        canopyParts.forEach(part => part.visible = visible);
-        const button = document.getElementById('canopy');
-        button.textContent = visible ? 'Zeltdach ausblenden' : 'Zeltdach einblenden';
-        button.setAttribute('aria-pressed', String(!visible));
-    };
+    document.getElementById('perspective').onclick=()=>view(false);
+    document.getElementById('top').onclick=()=>view(true);
+    document.getElementById('fit3d').onclick=()=>view(true);
     document.getElementById('labels').onclick = () => { showLabels = !showLabels; cars.forEach(g => g.userData.label.visible = showLabels); };
     let editable=false, printMode=false, operation=null, awaitingSave=false, queued=null, saveTimer=null;
-    let panMode=false;
-    const panButton=document.getElementById('panMode');
-    panButton.onclick=()=>{
-        panMode=!panMode; controls.mouseButtons.LEFT=panMode?T.MOUSE.PAN:T.MOUSE.ROTATE;
-        controls.touches.ONE=panMode?T.TOUCH.PAN:T.TOUCH.ROTATE;
-        panButton.setAttribute('aria-pressed',String(panMode)); panButton.textContent=panMode?'✥ Verschieben aktiv':'✥ Karte verschieben';
-        r.domElement.style.cursor=panMode?'move':'';
-    };
-    // Explicit camera pan buttons, independent of OrbitControls pointer handling.
-    function panCamera(x,z) {
-        const step=Math.max(2,camera.position.distanceTo(controls.target)*.045);
-        const right=new T.Vector3().setFromMatrixColumn(camera.matrixWorld,0); right.y=0;right.normalize();
-        const forward=new T.Vector3().crossVectors(new T.Vector3(0,1,0),right).normalize();
-        const delta=right.multiplyScalar(x*step).addScaledVector(forward,z*step);
-        camera.position.add(delta);controls.target.add(delta);controls.update();
-    }
-    document.getElementById('panLeft').onclick=()=>panCamera(-1,0);
-    document.getElementById('panRight').onclick=()=>panCamera(1,0);
-    document.getElementById('panUp').onclick=()=>panCamera(0,1);
-    document.getElementById('panDown').onclick=()=>panCamera(0,-1);
     const ray = new T.Raycaster();
     const ground = new T.Plane(new T.Vector3(0,1,0),-.12);
     const canvas = r.domElement;
     canvas.tabIndex=0;
+    canvas.style.cursor='grab';
+    const hoverRing=new T.Mesh(new T.RingGeometry(2.7,2.95,40),new T.MeshBasicMaterial({color:0x38bdf8,side:T.DoubleSide,depthTest:false,transparent:true,opacity:.9}));
+    hoverRing.rotation.x=-Math.PI/2;hoverRing.visible=false;hoverRing.renderOrder=8;scene.add(hoverRing);
+    let hovered=null;
+    function clearHover(){hovered=null;hoverRing.visible=false;canvas.style.cursor='grab';}
+    canvas.addEventListener('pointerleave',()=>{if(!operation)clearHover();});
     function flushQueued() { if (queued) { const data=queued; queued=null; replaceCars(data.cars,data.loaded); } }
     function send(data) { if(window.parent!==window) window.parent.postMessage(data,location.origin); }
     function pointRay(e) {
@@ -506,7 +484,7 @@ try {
         ray.setFromCamera(new T.Vector2((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1),camera);
     }
     function pick(e) {
-        pointRay(e);
+        camera.updateMatrixWorld(); scene.updateMatrixWorld(true); pointRay(e);
         for(const hit of ray.intersectObjects(cars,true)) {
             let group=hit.object;
             while(group && !group.userData.data) group=group.parent;
@@ -521,16 +499,16 @@ try {
         cameraPoint.copy(center).applyMatrix4(camera.matrixWorldInverse);
         const units=2*Math.max(1,-cameraPoint.z)*Math.tan(T.MathUtils.degToRad(camera.fov/2))/Math.max(1,host.clientHeight);
         cameraRight.setFromMatrixColumn(camera.matrixWorld,0); cameraUp.setFromMatrixColumn(camera.matrixWorld,1);
-        const width=d.data.found?65:54;
+        const width=d.data.found?76:62;
         d.label.position.copy(center); d.label.scale.set(width*units, width*96/256*units,1);
         if(d.batteryBadge) {d.batteryBadge.position.copy(center).addScaledVector(cameraRight,showLabels?(width/2+10)*units:0);d.batteryBadge.scale.set(21*units,21*units,1);}
         if(d.arrow){d.arrow.position.copy(center).addScaledVector(cameraUp,25*units);d.arrow.scale.set(24*units,24*units,1);}
     }
     function restore(op) { op.group.position.copy(op.start); op.group.rotation.y=op.startAngle; syncLabel(op.group); }
     canvas.addEventListener('pointerdown', e=>{
-        if(panMode || e.button!==0 || !e.isPrimary || operation || awaitingSave) return;
+        if(e.button!==0 || !e.isPrimary || operation || awaitingSave) return;
         const group=pick(e); if(!group) return;
-        e.stopImmediatePropagation(); e.preventDefault(); controls.enabled=false;
+        clearHover(); canvas.style.cursor="grabbing"; e.stopImmediatePropagation(); e.preventDefault(); controls.enabled=false;
         canvas.focus({preventScroll:true}); canvas.setPointerCapture(e.pointerId);
         pointRay(e); const hit=ray.ray.intersectPlane(ground,new T.Vector3());
         operation={id:e.pointerId,group,start:group.position.clone(),startAngle:group.rotation.y,
@@ -539,14 +517,24 @@ try {
         if(operation.touch) { const op=operation; op.timer=setTimeout(()=>{if(operation===op) op.armed=true;},500); }
     },true);
     canvas.addEventListener('pointermove',e=>{
-        const op=operation; if(!op || e.pointerId!==op.id) return;
+        const op=operation;
+        if(!op){
+            if(e.pointerType==='mouse' && !e.buttons){
+                hovered=pick(e);hoverRing.visible=!!hovered;
+                if(hovered){hoverRing.position.set(hovered.position.x,.16,hovered.position.z);canvas.style.cursor='pointer';}
+                else canvas.style.cursor='grab';
+            } else if(e.buttons){hoverRing.visible=false;canvas.style.cursor='grabbing';}
+            return;
+        }
+        if(e.pointerId!==op.id)return;
+        canvas.style.cursor='grabbing';
         e.stopImmediatePropagation(); e.preventDefault();
         if(!editable || printMode || !op.offset) return;
         if(Math.hypot(e.clientX-op.x,e.clientY-op.y)<5 && !op.moved) return;
         if(!op.armed) {clearTimeout(op.timer); op.abandoned=true; return;}
         if(op.abandoned) return;
         pointRay(e); const hit=ray.ray.intersectPlane(ground,new T.Vector3()); if(!hit) return;
-        hit.add(op.offset); op.group.position.x=T.MathUtils.clamp(hit.x,-65,65); op.group.position.z=T.MathUtils.clamp(hit.z,-41.5,41.5); syncLabel(op.group); op.moved=true;
+        hit.add(op.offset); op.group.position.x=T.MathUtils.clamp(hit.x,-MAP_WIDTH/2,MAP_WIDTH/2); op.group.position.z=T.MathUtils.clamp(hit.z,-mapDepth/2,mapDepth/2); syncLabel(op.group); op.moved=true;
     },true);
     canvas.addEventListener('keydown',e=>{
         const op=operation; if(!op || !editable || printMode || !op.armed || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
@@ -556,14 +544,14 @@ try {
     });
     function finish(e,cancel=false) {
         const op=operation; if(!op || e.pointerId!==op.id) return;
-        e.stopImmediatePropagation(); clearTimeout(op.timer); operation=null; controls.enabled=true;
+        e.stopImmediatePropagation(); clearTimeout(op.timer); operation=null; controls.enabled=true; clearHover();
         if(canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
         const d=op.group.userData.data;
         if(cancel || op.abandoned || (!editable && (op.moved||op.rotated))) {restore(op); flushQueued(); return;}
         if((op.moved||op.rotated) && editable && !printMode) {
             awaitingSave=true;
             document.getElementById('info').textContent='Position / Drehung wird geprüft …';
-            send({type:'BESICO_3D_MOVE',id:d.id,x:op.moved?(op.group.position.x/130+.5)*100:d.x,y:op.moved?(op.group.position.z/83+.5)*100:d.y,rotation:op.rotation,oldX:d.x,oldY:d.y,oldRotation:Number(d.rotation||0)});
+            send({type:'BESICO_3D_MOVE',id:d.id,x:op.moved?toPercent(op.group.position.x,op.group.position.z)[0]:d.x,y:op.moved?toPercent(op.group.position.x,op.group.position.z)[1]:d.y,rotation:op.rotation,oldX:d.x,oldY:d.y,oldRotation:Number(d.rotation||0)});
             restore(op);
             saveTimer=setTimeout(()=>{awaitingSave=false;flushQueued();document.getElementById('info').textContent='Keine Speicherbestätigung. Bitte aktualisieren.';},120000);
         } else {
@@ -582,7 +570,11 @@ try {
     new ResizeObserver(resize).observe(host);
     resize();
     err.remove();
-    if (window.parent !== window) window.parent.postMessage({type:"BESICO_3D_READY"}, location.origin);
+    loadPhoto().then(ok=>{
+        view(false);
+        if(!ok) document.getElementById('info').textContent='Originalkarte konnte nicht geladen werden. 3D nur zur Ansicht.';
+        if (window.parent !== window) window.parent.postMessage({type:"BESICO_3D_READY"}, location.origin);
+    });
     r.setAnimationLoop(() => { controls.update(); camera.updateMatrixWorld(); for(const group of cars) syncLabel(group); r.render(scene, camera); });
 }
 catch (e) {
