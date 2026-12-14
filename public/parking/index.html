@@ -604,6 +604,15 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
 @media(max-width:700px){header{padding:5px 6px}header h1{display:none}.toolbar{gap:4px}.toolbar #branchSelect{flex:1 1 145px;max-width:none}.toolbar #search{flex:1 1 145px;min-width:110px}.toolbar input,.toolbar select,.toolbar button,.toolbarMenu summary{min-height:31px;font-size:12px;padding:5px 7px}.toolbar #authInfo{display:none}main{padding:4px;gap:3px}#mapTools small{display:none}#vehicleCounts span,#vehicleCounts button{font-size:11px;padding:4px 5px}#vehicleCounts strong{font-size:13px}#batterySummary{font-size:10px}#mapWrapper{touch-action:pan-x pan-y} .menuContent{position:fixed;left:8px;right:8px;top:auto;width:auto} }
 @media print{html.printing-list,html.printing-list body{display:block!important;overflow:visible!important;height:auto!important}}
 
+
+#markers .marker.located-car{opacity:1!important;z-index:2000!important;outline:3px solid #ffdc00!important;outline-offset:5px;border-radius:8px;box-shadow:0 0 0 5px #ffdc0055;}
+#markers .marker.located-car .carVin{background:#ffed75;color:#111;}
+#markers .marker.hidden{opacity:.42}#markers .marker.kw-dim{opacity:.42}#parkedSection .branchCar{flex-wrap:wrap}#parkedSection .branchCar button:first-child{min-width:170px}#parkedSection .branchCar button:last-child{flex:0 0 auto;background:#fff7cc}
+
+#mapWrapper{overflow:hidden!important;touch-action:none!important;cursor:grab}
+#mapStage{position:absolute!important;left:0;top:0;margin:0!important;transform-origin:0 0;will-change:transform}
+#mapWrapper.map-panning{cursor:grabbing}#mapWrapper.placing{cursor:crosshair}
+#mapWrapper .marker{touch-action:none!important}
 </style>
 </head>
 
@@ -704,10 +713,10 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
   <div id="status">Fahrzeuge werden geladen...</div>
   <div id="vehicleCounts" aria-label="Fahrzeugbestand am Standort">
     <span>Fahrzeuge gesamt <strong id="countAll">–</strong></span>
-    <span>Auf dem Parkplatz <strong id="countParked" style="color:#166534">–</strong></span>
+    <button id="openParked" type="button">Auf dem Parkplatz <strong id="countParked" style="color:#166534">–</strong> ▾</button>
     <button id="openOffsite" type="button">Ohne Parkplatz <strong id="countOffsite" style="color:#a16207">–</strong> ▾</button>
   </div>
-  <div id="mapTools"><div id="viewModeBar" style="display:none"><button id="mode2d" type="button" aria-pressed="true">2D</button><button id="mode3d" type="button" aria-pressed="false">3D</button><button id="expand3d" type="button" aria-pressed="false" style="display:none">Großansicht</button><small id="modeHint"></small></div>
+  <div id="mapTools"><div id="viewModeBar" style="display:none"><button id="mode2d" type="button" aria-pressed="true">2D</button><button id="mode3d" type="button" aria-pressed="false">3D</button><button id="expand3d" type="button" aria-pressed="false" style="display:none">Großansicht</button><button id="undoPosition" type="button" disabled>↶ Rückgängig</button><button id="redoPosition" type="button" disabled>↷ Wiederholen</button><small id="modeHint"></small></div>
   <div id="mapControls" style="display:none">
     <button id="fitMap" type="button">Ganze Karte anzeigen</button>
     <small>Freie Fläche ziehen · Mausrad: Zoom · Fahrzeug anklicken oder ziehen</small>
@@ -733,6 +742,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
   <iframe id="view3d" title="Parkplatz 3D" style="display:none"></iframe>
   <div id="chemnitzPhotoWrap" style="display:none;margin-bottom:12px"><img src="./chemnitz_karte.png" alt="FordStore Chemnitz" style="display:block;width:100%;height:auto;border-radius:10px;border:1px solid #cbd5e1"></div>
   <div id="branchList"></div>
+  <section id="parkedSection" class="panel" style="display:none;top:12px;max-width:760px"><button id="closeParked" class="closeButton" type="button">×</button><h3 id="parkedTitle">Fahrzeuge auf dem Parkplatz</h3><input id="parkedSearch" type="search" placeholder="VIN / Fahrzeugnummer / Modell" style="width:100%;margin-bottom:8px"><div id="parkedList"></div></section>
   <section id="offsiteSection" class="panel" style="display:none;top:12px;max-width:760px"><button id="closeOffsite" class="closeButton" type="button" aria-label="Liste schließen">×</button><h3 id="offsiteTitle">Fahrzeuge ohne Parkplatz</h3><p id="offsiteMessage" style="font-size:13px;color:#475569"></p><button id="offsiteResetFilters" type="button" style="display:none;margin-bottom:8px">Filter zurücksetzen</button><div id="offsiteList"></div></section>
 </main>
 
@@ -1144,6 +1154,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
   }
 
   function closePanels() {
+    $("parkedSection").style.display="none";
     $("kwPanel").style.display="none";
     $("offsiteSection").style.display="none";
     $("printListPanel").style.display = "none";
@@ -2503,56 +2514,37 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
     try { window.focus(); window.print(); } catch (error) { endPrintList(); alert("Drucken fehlgeschlagen: " + error.message); }
   };
 
-  let mapScale = null; // Start with full-width map; fit button shows the complete image.
-  let panGesture = null;
-  function fitWidth() {
-    const image = $('parkingImage');
-    const width = Math.max(1, mapWrapper.clientWidth - 2);
-    const height = Math.max(1, mapWrapper.clientHeight - 2);
-    return image.naturalWidth && image.naturalHeight
-      ? Math.min(width, height * image.naturalWidth / image.naturalHeight) : width;
+  const undoPositions=[], redoPositions=[];
+  function updateUndoButtons(){ $("undoPosition").disabled=!isAdmin()||!undoPositions.length;$("redoPosition").disabled=!isAdmin()||!redoPositions.length; }
+  function rememberPosition(c,patch){const before={},after={};for(const k of Object.keys(patch)){before[k]=c[k]??null;after[k]=patch[k];}if(JSON.stringify(before)===JSON.stringify(after))return;undoPositions.push({id:String(c.id),branch:branchOf(c),before,after});if(undoPositions.length>20)undoPositions.shift();redoPositions.length=0;updateUndoButtons();}
+  async function undoPosition(redo=false){const from=redo?redoPositions:undoPositions,to=redo?undoPositions:redoPositions;if(!isAdmin()||savingInProgress||dragInProgress||placementMode||!from.length)return;const item=from[from.length-1], expected=redo?item.before:item.after, patch=redo?item.after:item.before; savingInProgress=true;
+    try{const fields=Object.entries(expected).map(([k,v])=>`&${k}=${v==null?'is.null':'eq.'+encodeURIComponent(v)}`).join('');const path=`cars?id=eq.${encodeURIComponent(item.id)}&branch_id=eq.${item.branch}&yard_status=eq.on_site${fields}`;const response=await apiRequest(path,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(patch)});const rows=await response.json();if(!Array.isArray(rows)||rows.length!==1)throw new Error('Fahrzeug wurde zwischenzeitlich geändert.');from.pop();to.push(item);const c=cars.find(c=>String(c.id)===item.id);if(c)Object.assign(c,rows[0]);lastCarsSnapshot='';renderCars();setStatus(redo?'Wiederholt.':'Rückgängig gemacht.');}catch(e){alert('Aktion nicht möglich: '+e.message);}finally{savingInProgress=false;updateUndoButtons();await loadCars(true);}}
+  $("undoPosition").onclick=()=>undoPosition(false);$("redoPosition").onclick=()=>undoPosition(true);
+  function undoKey(e){if(!(e.ctrlKey||e.metaKey)||e.altKey||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;const k=e.key.toLowerCase();if(k==='z'||k==='y'){e.preventDefault();undoPosition(k==='y'||e.shiftKey);}}
+  document.addEventListener('keydown',undoKey);
+  window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===$("view3d").contentWindow&&e.data?.type==='BESICO_3D_UNDO')undoPosition(e.data.redo===true);});
+  let locatedId = null, focusTimer = null;
+  let mapScale=1, mapX=0,mapY=0, mapInitialized=false;
+  let panGesture=null;
+  const mapPointers=new Map();
+  function fitWidth(){const im=$("parkingImage");return Math.max(1,Math.min(mapWrapper.clientWidth, mapWrapper.clientHeight*(im.naturalWidth||130)/(im.naturalHeight||83)));}
+  function applyMapSize(){
+    if(mapWrapper.style.display==='none'||!mapWrapper.clientWidth||!mapWrapper.clientHeight)return;
+    const im=$("parkingImage"), stage=$("mapStage"), w=fitWidth()*mapScale,h=w*(im.naturalHeight||83)/(im.naturalWidth||130);
+    if(!mapInitialized){mapX=(mapWrapper.clientWidth-w)/2;mapY=(mapWrapper.clientHeight-h)/2;mapInitialized=true;}
+    mapX=Math.max(-w+Math.min(60,w),Math.min(mapWrapper.clientWidth-Math.min(60,w),mapX));
+    mapY=Math.max(-h+Math.min(60,h),Math.min(mapWrapper.clientHeight-Math.min(60,h),mapY));
+    stage.style.setProperty('--map-width',w+'px');stage.style.transform=`translate(${mapX}px,${mapY}px)`;
+    markers.style.setProperty('--marker-scale',Math.max(.22,Math.min(2.2,w/1500)));
   }
-  function applyMapSize() {
-    if (mapWrapper.style.display === 'none') return;
-    const fit=fitWidth();
-    const width=Math.max(1,Math.floor(mapScale===null ? Math.max(fit,mapWrapper.clientWidth-2) : fit*mapScale));
-    $('mapStage').style.setProperty('--map-width',width+'px');
-    const n=Math.max(.22,Math.min(2.2,width/1500));
-    markers.style.setProperty('--marker-scale',n);
-  }
-  $('fitMap').onclick = () => {
-    if (dragInProgress || savingInProgress || placementMode) return;
-    mapScale=1; applyMapSize(); mapWrapper.scrollLeft=0; mapWrapper.scrollTop=0;
-  };
-  mapWrapper.addEventListener('wheel', e => {
-    if (dragInProgress || savingInProgress || placementMode || panGesture) return;
-    e.preventDefault();
-    const old = $('parkingImage').getBoundingClientRect();
-    if (!old.width || !old.height) return;
-    const x=(e.clientX-old.left)/old.width, y=(e.clientY-old.top)/old.height;
-    const current=old.width/fitWidth();
-    mapScale=Math.max(.5,Math.min(8,current*Math.exp(-Math.max(-120,Math.min(120,e.deltaY))*.0025)));
-    applyMapSize();
-    const now=$('parkingImage').getBoundingClientRect();
-    mapWrapper.scrollLeft += now.left + x*now.width - e.clientX;
-    mapWrapper.scrollTop += now.top + y*now.height - e.clientY;
-  }, {passive:false});
-  mapWrapper.addEventListener('pointerdown', e => {
-    if(placementMode || dragInProgress || savingInProgress || e.button!==0 || !e.isPrimary || e.pointerType==='touch' || e.target.closest('.marker')) return;
-    // Native touch scrolling remains available on the empty map.
-    panGesture={id:e.pointerId,x:e.clientX,y:e.clientY,left:mapWrapper.scrollLeft,top:mapWrapper.scrollTop};
-    mapWrapper.setPointerCapture(e.pointerId); mapWrapper.classList.add('map-panning'); e.preventDefault();
-  },true);
-  mapWrapper.addEventListener('pointermove', e => {
-    if(panGesture?.id!==e.pointerId) return;
-    mapWrapper.scrollLeft=panGesture.left+panGesture.x-e.clientX;
-    mapWrapper.scrollTop=panGesture.top+panGesture.y-e.clientY; e.preventDefault();
-  });
-  for(const name of ['pointerup','pointercancel','lostpointercapture']) mapWrapper.addEventListener(name,e=>{
-    if(panGesture?.id===e.pointerId) {panGesture=null;mapWrapper.classList.remove('map-panning');}
-  });
-  $('parkingImage').addEventListener('load',applyMapSize);
-  window.addEventListener('resize',applyMapSize);
+  function zoomMap(f,x,y){const r=mapWrapper.getBoundingClientRect();const px=x-r.left-mapWrapper.clientLeft,py=y-r.top-mapWrapper.clientTop;const old=mapScale;mapScale=Math.max(1,Math.min(12,mapScale*f));const k=mapScale/old;mapX=px-(px-mapX)*k;mapY=py-(py-mapY)*k;applyMapSize();}
+  $('fitMap').onclick=()=>{if(dragInProgress||savingInProgress||placementMode)return;mapScale=1;mapInitialized=false;applyMapSize();};
+  mapWrapper.addEventListener('wheel',e=>{e.preventDefault();if(dragInProgress||savingInProgress||placementMode||panGesture)return;const d=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?120:1);zoomMap(Math.exp(-Math.max(-180,Math.min(180,d))*.003),e.clientX,e.clientY);},{passive:false});
+  function gesture(){const p=[...mapPointers.values()];if(!p.length)return null;if(p.length===1)return {x:p[0].x,y:p[0].y,d:0};return{x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2,d:Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)};}
+  mapWrapper.addEventListener('pointerdown',e=>{if(placementMode||dragInProgress||savingInProgress||e.button!==0||e.target.closest('.marker'))return;mapPointers.set(e.pointerId,{x:e.clientX,y:e.clientY});panGesture=gesture();mapWrapper.setPointerCapture(e.pointerId);mapWrapper.classList.add('map-panning');e.preventDefault();},true);
+  mapWrapper.addEventListener('pointermove',e=>{if(!mapPointers.has(e.pointerId))return;const old=panGesture;mapPointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const next=gesture();if(old&&next){if(old.d>0&&next.d>0)zoomMap(next.d/old.d,old.x,old.y);mapX+=next.x-old.x;mapY+=next.y-old.y;applyMapSize();}panGesture=next;e.preventDefault();});
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])mapWrapper.addEventListener(name,e=>{if(!mapPointers.delete(e.pointerId))return;panGesture=gesture();if(!panGesture)mapWrapper.classList.remove('map-panning');});
+  $('parkingImage').addEventListener('load',()=>{mapInitialized=false;applyMapSize();});
   new ResizeObserver(()=>{if(!dragInProgress&&!placementMode)applyMapSize();}).observe(mapWrapper);
   applyMapSize();
 
@@ -2562,7 +2554,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
       id:String(c.id), vin:c.vin5 || "", model:c.model || "", color:c.color || "White",
       x:Number(c.position_x), y:Number(c.position_y), rotation:Number(c.rotation_deg || 0),
       battery:isAdmin() ? batteryState(c).kind : "", selected:printCarIds.has(String(c.id)),
-      kw:kwState(c), matches:carMatches(c) && (!kwFocused || kwSelecting || kwRows.has(String(c.id))), found:!!$("search").value.trim() && carMatches(c)
+      kw:kwState(c), matches:String(c.id)===locatedId || (carMatches(c) && (!kwFocused || kwSelecting || kwRows.has(String(c.id)))), found:String(c.id)===locatedId || (!!$("search").value.trim() && carMatches(c))
     })).filter(c => Number.isFinite(c.x) && Number.isFinite(c.y) && c.x >= 0 && c.x <= 100 && c.y >= 0 && c.y <= 100);
     const payload = {type:"BESICO_3D_CARS", cars:data, loaded:carsLoaded, editable:isAdmin() && !savingInProgress && !placementMode, printMode:printSelectionMode || kwSelecting};
     const snapshot = JSON.stringify(payload);
@@ -2580,7 +2572,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
     $("modeHint").textContent = use3d ? "3D · Gemeinsame Fahrzeugpositionen" : "";
     $("view3d").style.display = use3d ? "block" : "none";
     $("expand3d").style.display = use3d && document.fullscreenEnabled ? "inline-block" : "none";
-    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=10-20261214";
+    if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=12-20261214";
     if (use3d) { mapWrapper.style.display = "none"; $("mapControls").style.display = "none"; }
     if (!use3d) applyMapSize();
     send3dCars();
@@ -2613,7 +2605,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
   });
   window.addEventListener("message", event => {
     if (event.origin !== location.origin || event.source !== $("view3d").contentWindow) return;
-    if (event.data?.type === "BESICO_3D_READY") { view3dReady = true; last3dPayload = ""; send3dCars(); }
+    if (event.data?.type === "BESICO_3D_READY") { view3dReady = true; last3dPayload = ""; send3dCars(); if(locatedId) centerLocated(); }
     if (event.data?.type === "BESICO_3D_SELECT" && viewMode === "3D" && activeBranchId === 1) {
       const c = cars.find(c => String(c.id) === event.data.id && branchOf(c) === 1 && printableCar(c) && carMatches(c) && c.position_x != null && c.position_y != null);
       if (c && !savingInProgress && !placementMode) {
@@ -2658,6 +2650,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
       cars = incoming; lastCarsSnapshot = "";
       if (selectedCar) selectedCar = cars.find(row => String(row.id) === String(selectedCar.id)) || null;
       if (!verified) throw new Error("Datenbank hat die neue Position/Drehung nicht bestätigt. Bitte erneut prüfen.");
+      rememberPosition(fresh,patch);
       reply(true,"Gespeichert.");
     } catch (error) { reply(false,(writeSent ? "Speicherung nicht bestätigt: " : "Speichern fehlgeschlagen: ")+error.message); }
     finally { savingInProgress = false; last3dPayload = ""; renderCars(); await loadCars(true); }
@@ -2790,6 +2783,8 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
     visibleCount += offsite.length;
     refreshKW();
     refreshPrintUI();
+    paintLocated();
+    if ($("parkedSection").style.display === "block") renderParkedList();
     renderBatterySummary();
     updateViewMode();
     setStatus(
@@ -2913,6 +2908,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
             method: 'PATCH', headers: { Prefer: 'return=minimal' },
             body: JSON.stringify({ rotation_deg: op.newRotation })
           });
+          rememberPosition(car,{rotation_deg:op.newRotation});
           car.rotation_deg = op.newRotation;
           lastCarsSnapshot = '';
           setStatus('Drehung gespeichert: ' + op.newRotation + '°');
@@ -2949,6 +2945,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
           method: 'PATCH', headers: { Prefer: 'return=minimal' },
           body: JSON.stringify({ position_x: pos.x, position_y: pos.y })
         });
+        rememberPosition(car,{position_x:pos.x,position_y:pos.y});
         car.position_x = pos.x;
         car.position_y = pos.y;
         lastCarsSnapshot = '';
@@ -3039,7 +3036,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
       const updated = await response.json();
       if (!Array.isArray(updated) || updated.length !== 1) throw new Error("Fahrzeug nicht gefunden oder keine Berechtigung.");
       const current = cars.find(c => String(c.id) === String(id));
-      if (current) Object.assign(current, position);
+      if (current) {rememberPosition(current,position);Object.assign(current, position);}
       if (selectedCar && String(selectedCar.id) === String(id)) Object.assign(selectedCar, position);
       cancelExistingPlacement();
       card.style.display = "none";
@@ -3517,7 +3514,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
   /* ПОИСК И ФИЛЬТРЫ */
   $("search").addEventListener(
     "input",
-    renderCars
+    () => { locatedId=null; clearTimeout(focusTimer); renderCars(); focusTimer=setTimeout(focusSearchResult,350); }
   );
 
   $("offsiteResetFilters").addEventListener("click", () => {
@@ -3635,7 +3632,20 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
   }
   async function toggleKW(c){if(!kwAllowed()||!printableCar(c))return;const id=String(c.id);if(kwRows.has(id))await changeKW(id,"DELETE");else await addKW([c]);}
   function setKWSelecting(value){if(!kwAllowed()||dragInProgress||savingInProgress||placementMode||!kwLoaded)return;kwSelecting=value;if(value){printSelectionMode=false;kwFocused=true;closePanels();}renderCars();}
-  function showKWCar(c){kwSelecting=false;kwFocused=true;printSelectionMode=false;closePanels();activeBranchId=branchOf(c);$("branchSelect").value=String(activeBranchId);for(const id of ["preisFilter","fahrzeugartFilter","modelFilter","colorFilter","batteryFilter"])$(id).value="";$("search").value=c.vin_full||c.vin5||c.fahrnummer||"";viewMode="2D";renderCars();const el=[...markers.children].find(m=>m.dataset.printCarId===String(c.id));if(el)el.scrollIntoView({block:"center",inline:"center"});}
+  function showKWCar(c){kwSelecting=false;kwFocused=true;printSelectionMode=false;locateCar(c);}
+  function paintLocated(){for(const el of markers.children)el.classList.toggle("located-car",el.dataset.printCarId===locatedId);}
+  function centerLocated(){
+    const c=cars.find(c=>String(c.id)===locatedId && printableCar(c) && branchOf(c)===activeBranchId);
+    if(!c||c.position_x==null||c.position_y==null||![1,8].includes(activeBranchId))return;
+    if(viewMode==="3D") {send3dCars(); if(view3dReady) $("view3d").contentWindow.postMessage({type:"BESICO_3D_FOCUS",id:locatedId},location.origin); return;}
+    paintLocated(); const el=[...markers.children].find(m=>m.dataset.printCarId===locatedId); if(!el)return;
+    const r=el.getBoundingClientRect(),v=mapWrapper.getBoundingClientRect();
+    if(r.left<v.left+25||r.right>v.right-25||r.top<v.top+25||r.bottom>v.bottom-40){mapX+=(v.left+v.right-r.left-r.right)/2;mapY+=(v.top+v.bottom-r.top-r.bottom)/2;applyMapSize();}
+  }
+  function locateCar(c){if(dragInProgress||savingInProgress||placementMode)return;clearTimeout(focusTimer);closePanels();activeBranchId=branchOf(c);$("branchSelect").value=String(activeBranchId);for(const id of ["search","preisFilter","fahrzeugartFilter","modelFilter","colorFilter","batteryFilter"])$(id).value="";locatedId=String(c.id);renderCars();requestAnimationFrame(centerLocated);}
+  function focusSearchResult(){if(dragInProgress||savingInProgress||placementMode||!$("search").value.trim())return;const hits=cars.filter(c=>printableCar(c)&&branchOf(c)===activeBranchId&&carMatches(c));if(hits.length!==1)return;const c=hits[0];if(c.position_x==null||c.position_y==null){closePanels();$("offsiteSection").style.display="block";return;}locatedId=String(c.id);paintLocated();centerLocated();}
+  function renderParkedList(){const all=cars.filter(c=>printableCar(c)&&branchOf(c)===activeBranchId&&c.position_x!=null&&c.position_y!=null);const q=$("parkedSearch").value.trim().toLowerCase();const hits=all.filter(c=>[c.vin5,c.vin_full,c.fahrnummer,c.model].join(" ").toLowerCase().includes(q));$("parkedTitle").textContent=`Fahrzeuge auf dem Parkplatz (${hits.length} / ${all.length})`;const list=$("parkedList");list.replaceChildren();if(!hits.length)list.textContent="Keine Fahrzeuge gefunden.";for(const c of hits){const row=document.createElement("div");row.className="branchCar";const b=document.createElement("button");b.type="button";b.textContent=`${c.model||"Fahrzeug"} · VIN ${c.vin5||"—"} · ${c.fahrnummer||"—"}`;b.dataset.printCarId=String(c.id);b.onclick=()=>{closePanels();showCar(c);};const go=document.createElement("button");go.type="button";go.textContent="Auf Karte zeigen";go.disabled=![1,8].includes(activeBranchId);go.onclick=()=>locateCar(c);row.append(b,go);list.appendChild(row);}}
+
   $("kwList").onclick=()=>{if(!kwAllowed())return;kwSelecting=false;printSelectionMode=false;kwFocused=true;closePanels();renderCars();$("kwPanel").style.display="block";refreshKW();void loadKW(true);};
   $("kwClose").onclick=()=>{$("kwPanel").style.display="none";};
   $("kwMore").onclick=()=>setKWSelecting(true);
@@ -3655,6 +3665,9 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
   for(const id of ["filterMenu","moreMenu"]){const menu=$(id);menu.addEventListener("toggle",()=>{if(menu.open)$(id==="filterMenu"?"moreMenu":"filterMenu").open=false;});}
   $("moreMenu").addEventListener("click",e=>{if(e.target.closest("button"))$("moreMenu").open=false;});
   document.addEventListener("pointerdown",e=>{for(const id of ["filterMenu","moreMenu"])if(!$(id).contains(e.target))$(id).open=false;});
+  $("openParked").onclick=()=>{const open=$("parkedSection").style.display==="block";closePanels();if(!open){$("parkedSearch").value=$("search").value;$("parkedSection").style.display="block";renderParkedList();}};
+  $("closeParked").onclick=()=>{$("parkedSection").style.display="none";};
+  $("parkedSearch").oninput=renderParkedList;
   $("openOffsite").onclick=()=>{const open=$("offsiteSection").style.display==="block";closePanels();if(!open)$("offsiteSection").style.display="block";};
   $("closeOffsite").onclick=()=>{$("offsiteSection").style.display="none";};
   start();
