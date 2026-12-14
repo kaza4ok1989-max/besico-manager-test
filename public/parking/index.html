@@ -599,8 +599,8 @@ header{flex:0 0 auto;padding:7px 10px;position:relative;z-index:20}header h1{fon
 main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;width:100%;max-width:none;margin:0;padding:6px 9px;overflow:hidden}#status{font-size:11px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#vehicleCounts{margin:0;gap:5px}#vehicleCounts span,#vehicleCounts button{padding:5px 8px;font-size:12px;min-height:28px;border:1px solid #cbd5e1;background:white;border-radius:7px}#vehicleCounts strong{font-size:15px;margin-left:4px}#mapTools{display:flex;align-items:center;flex-wrap:wrap;gap:6px}#mapControls,#viewModeBar{margin:0;gap:5px}#mapTools button{min-height:30px;font-size:12px;padding:5px 9px}#mapTools small{font-size:11px;color:#475569}#batterySummary{margin:0;font-size:11px;gap:4px}#batterySummary button{font-size:11px;min-height:25px;padding:3px 6px}
 #mapWrapper,#view3d,#view3d.large-view{flex:1 1 0;min-height:0!important;height:auto!important;max-height:none!important;width:100%;margin:0;box-sizing:border-box}#mapWrapper{overflow:auto;scrollbar-width:none;overscroll-behavior:contain;touch-action:pan-x pan-y}#mapWrapper::-webkit-scrollbar{display:none}#mapStage{width:var(--map-width,100%);margin-inline:auto}#branchList{flex:1;min-height:0;overflow:auto}#offsiteSection{z-index:31;overflow:auto;margin:0;padding:16px}#offsiteSection h3{margin-top:0}
 /* Scale the whole marker around its centre, keeping position percentages exact. */
-#markers .marker{transform:translate(-50%,-50%) scale(var(--marker-scale,1));transform-origin:center center}#markers .carShape{scale:1}#markers .carVin{font-size:9px;line-height:11px;top:calc(50% + 23px)}#markers .batteryDot{left:calc(50% + 13px);top:calc(50% - 19px)}
-@media(hover:hover) and (pointer:fine){#markers .marker:hover:not(.dragging):not(.rotating){transform:translate(-50%,-50%) scale(max(1,var(--marker-scale,1)));z-index:1000}#markers .marker:hover:not(.dragging):not(.rotating) .carVin{top:calc(50% + 43px);font-size:14px;line-height:18px}}
+#markers .marker{transform:translate(-50%,-50%) scale(var(--marker-scale,1));transform-origin:center center}#markers .carShape{scale:1}#markers .carVin{font-size:11px;line-height:13px;top:calc(50% + 23px)}#markers .batteryDot{left:calc(50% + 13px);top:calc(50% - 19px)}
+@media(hover:hover) and (pointer:fine){#markers .marker:hover:not(.dragging):not(.rotating){transform:translate(-50%,-50%) scale(max(1.15,var(--marker-scale,1)));z-index:1000}#markers .marker:hover:not(.dragging):not(.rotating) .carVin{top:calc(50% + 43px);font-size:14px;line-height:18px}}
 @media(max-width:700px){header{padding:5px 6px}header h1{display:none}.toolbar{gap:4px}.toolbar #branchSelect{flex:1 1 145px;max-width:none}.toolbar #search{flex:1 1 145px;min-width:110px}.toolbar input,.toolbar select,.toolbar button,.toolbarMenu summary{min-height:31px;font-size:12px;padding:5px 7px}.toolbar #authInfo{display:none}main{padding:4px;gap:3px}#mapTools small{display:none}#vehicleCounts span,#vehicleCounts button{font-size:11px;padding:4px 5px}#vehicleCounts strong{font-size:13px}#batterySummary{font-size:10px}#mapWrapper{touch-action:pan-x pan-y} .menuContent{position:fixed;left:8px;right:8px;top:auto;width:auto} }
 @media print{html.printing-list,html.printing-list body{display:block!important;overflow:visible!important;height:auto!important}}
 
@@ -2535,7 +2535,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
     mapX=Math.max(-w+Math.min(60,w),Math.min(mapWrapper.clientWidth-Math.min(60,w),mapX));
     mapY=Math.max(-h+Math.min(60,h),Math.min(mapWrapper.clientHeight-Math.min(60,h),mapY));
     stage.style.setProperty('--map-width',w+'px');stage.style.transform=`translate(${mapX}px,${mapY}px)`;
-    markers.style.setProperty('--marker-scale',Math.max(.22,Math.min(2.2,w/1500)));
+    markers.style.setProperty('--marker-scale',Math.max(.85,Math.min(1.65,w/1200)));
   }
   function zoomMap(f,x,y){const r=mapWrapper.getBoundingClientRect();const px=x-r.left-mapWrapper.clientLeft,py=y-r.top-mapWrapper.clientTop;const old=mapScale;mapScale=Math.max(1,Math.min(12,mapScale*f));const k=mapScale/old;mapX=px-(px-mapX)*k;mapY=py-(py-mapY)*k;applyMapSize();}
   $('fitMap').onclick=()=>{if(dragInProgress||savingInProgress||placementMode)return;mapScale=1;mapInitialized=false;applyMapSize();};
@@ -3639,7 +3639,9 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
     if(!c||c.position_x==null||c.position_y==null||![1,8].includes(activeBranchId))return;
     if(viewMode==="3D") {send3dCars(); if(view3dReady) $("view3d").contentWindow.postMessage({type:"BESICO_3D_FOCUS",id:locatedId},location.origin); return;}
     paintLocated(); const el=[...markers.children].find(m=>m.dataset.printCarId===locatedId); if(!el)return;
-    const r=el.getBoundingClientRect(),v=mapWrapper.getBoundingClientRect();
+    const v=mapWrapper.getBoundingClientRect();
+    if(mapScale<1.6){mapScale=1.6;const im=$("parkingImage"),w=fitWidth()*mapScale,h=w*(im.naturalHeight||83)/(im.naturalWidth||130);mapX=mapWrapper.clientWidth/2-w*Number(c.position_x)/100;mapY=mapWrapper.clientHeight/2-h*Number(c.position_y)/100;mapInitialized=true;applyMapSize();}
+    const r=el.getBoundingClientRect();
     if(r.left<v.left+25||r.right>v.right-25||r.top<v.top+25||r.bottom>v.bottom-40){mapX+=(v.left+v.right-r.left-r.right)/2;mapY+=(v.top+v.bottom-r.top-r.bottom)/2;applyMapSize();}
   }
   function locateCar(c){if(dragInProgress||savingInProgress||placementMode)return;clearTimeout(focusTimer);closePanels();activeBranchId=branchOf(c);$("branchSelect").value=String(activeBranchId);for(const id of ["search","preisFilter","fahrzeugartFilter","modelFilter","colorFilter","batteryFilter"])$(id).value="";locatedId=String(c.id);renderCars();requestAnimationFrame(centerLocated);}
