@@ -600,7 +600,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
 #mapWrapper,#view3d,#view3d.large-view{flex:1 1 0;min-height:0!important;height:auto!important;max-height:none!important;width:100%;margin:0;box-sizing:border-box}#mapWrapper{overflow:auto;scrollbar-width:none;overscroll-behavior:contain;touch-action:pan-x pan-y}#mapWrapper::-webkit-scrollbar{display:none}#mapStage{width:var(--map-width,100%);margin-inline:auto}#branchList{flex:1;min-height:0;overflow:auto}#offsiteSection{z-index:31;overflow:auto;margin:0;padding:16px}#offsiteSection h3{margin-top:0}
 /* Scale the whole marker around its centre, keeping position percentages exact. */
 #markers .marker{transform:translate(-50%,-50%) scale(var(--marker-scale,1));transform-origin:center center}#markers .carShape{scale:1}#markers .carVin{font-size:11px;line-height:13px;top:calc(50% + 23px)}#markers .batteryDot{left:calc(50% + 13px);top:calc(50% - 19px)}
-@media(hover:hover) and (pointer:fine){#markers .marker:hover:not(.dragging):not(.rotating){transform:translate(-50%,-50%) scale(max(1.15,var(--marker-scale,1)));z-index:1000}#markers .marker:hover:not(.dragging):not(.rotating) .carVin{top:calc(50% + 43px);font-size:14px;line-height:18px}}
+@media(hover:hover) and (pointer:fine){#markers .marker:hover:not(.dragging):not(.rotating){transform:translate(-50%,-50%) scale(var(--marker-scale,1));z-index:1000}#markers .marker:hover:not(.dragging):not(.rotating) .carVin{top:calc(50% + 43px);font-size:14px;line-height:18px}}
 @media(max-width:700px){header{padding:5px 6px}header h1{display:none}.toolbar{gap:4px}.toolbar #branchSelect{flex:1 1 145px;max-width:none}.toolbar #search{flex:1 1 145px;min-width:110px}.toolbar input,.toolbar select,.toolbar button,.toolbarMenu summary{min-height:31px;font-size:12px;padding:5px 7px}.toolbar #authInfo{display:none}main{padding:4px;gap:3px}#mapTools small{display:none}#vehicleCounts span,#vehicleCounts button{font-size:11px;padding:4px 5px}#vehicleCounts strong{font-size:13px}#batterySummary{font-size:10px}#mapWrapper{touch-action:pan-x pan-y} .menuContent{position:fixed;left:8px;right:8px;top:auto;width:auto} }
 @media print{html.printing-list,html.printing-list body{display:block!important;overflow:visible!important;height:auto!important}}
 
@@ -613,13 +613,18 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
 #mapStage{position:absolute!important;left:0;top:0;margin:0!important;transform-origin:0 0;will-change:transform}
 #mapWrapper.map-panning{cursor:grabbing}#mapWrapper.placing{cursor:crosshair}
 #mapWrapper .marker{touch-action:none!important}
+#vehicleSizeControl{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;color:#334155;background:#fff;border:1px solid #cbd5e1;border-radius:7px;padding:2px 7px;min-height:30px}
+#vehicleSizeControl input{width:105px;min-width:70px;min-height:26px;margin:0;padding:0;accent-color:#12365a;touch-action:pan-y}
+#vehicleSizeControl output{min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:700px){#vehicleSizeControl input{width:90px}#vehicleSizeControl{font-size:11px}}
+#vehicleSizeBar{display:flex;flex:0 0 auto;align-items:center;min-height:32px} #vehicleSizeControl input{width:150px;min-width:100px} #vehicleSizeControl{font-weight:bold}
 </style>
 </head>
 
 <body>
 
 <header>
-  <h1>Parkplatz <small style="font-size:11px;font-weight:normal;color:#cbd5e1">V1.0</small></h1>
+  <h1>Parkplatz <small style="font-size:11px;font-weight:normal;color:#cbd5e1">V1.5</small></h1>
 
   <div class="toolbar">
     <select id="branchSelect" aria-label="Standort auswählen"><option value="1">Hauptparkplatz · Glauchau</option></select>
@@ -723,6 +728,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
   </div>
 
   </div>
+  <div id="vehicleSizeBar"><label id="vehicleSizeControl" for="vehicleSize">Fahrzeuggröße <input id="vehicleSize" type="range" min="50" max="200" step="5" value="100" aria-label="Fahrzeuggröße"><output id="vehicleSizeValue" for="vehicleSize">100 %</output></label></div>
   <div id="batterySummary" class="batterySummary" style="display:none"></div>
   <div id="placementMessage">
     Klicke jetzt auf die gewünschte Position auf dem Parkplatz.
@@ -2525,6 +2531,12 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
   window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===$("view3d").contentWindow&&e.data?.type==='BESICO_3D_UNDO')undoPosition(e.data.redo===true);});
   let locatedId = null, focusTimer = null;
   let mapScale=1, mapX=0,mapY=0, mapInitialized=false;
+  const vehicleSizeKey = 'besico-parking-vehicle-size-v1';
+  let vehicleSize = 100;
+  try { const saved = localStorage.getItem(vehicleSizeKey); if (saved !== null && Number.isFinite(Number(saved))) vehicleSize = Math.max(50, Math.min(200, Math.round(Number(saved)/5)*5)); } catch {}
+  function updateVehicleSizeUI(){ $("vehicleSize").value=String(vehicleSize); $("vehicleSizeValue").textContent=vehicleSize+" %"; }
+  updateVehicleSizeUI();
+  $("vehicleSize").addEventListener('input',()=>{vehicleSize=Number($("vehicleSize").value);updateVehicleSizeUI();applyMapSize();try{localStorage.setItem(vehicleSizeKey,String(vehicleSize));}catch{}});
   let panGesture=null;
   const mapPointers=new Map();
   function fitWidth(){const im=$("parkingImage");return Math.max(1,Math.min(mapWrapper.clientWidth, mapWrapper.clientHeight*(im.naturalWidth||130)/(im.naturalHeight||83)));}
@@ -2535,7 +2547,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
     mapX=Math.max(-w+Math.min(60,w),Math.min(mapWrapper.clientWidth-Math.min(60,w),mapX));
     mapY=Math.max(-h+Math.min(60,h),Math.min(mapWrapper.clientHeight-Math.min(60,h),mapY));
     stage.style.setProperty('--map-width',w+'px');stage.style.transform=`translate(${mapX}px,${mapY}px)`;
-    markers.style.setProperty('--marker-scale',Math.max(.85,Math.min(1.65,w/1200)));
+    markers.style.setProperty('--marker-scale',Math.max(.85,Math.min(1.65,w/1200))*vehicleSize/100);
   }
   function zoomMap(f,x,y){const r=mapWrapper.getBoundingClientRect();const px=x-r.left-mapWrapper.clientLeft,py=y-r.top-mapWrapper.clientTop;const old=mapScale;mapScale=Math.max(1,Math.min(12,mapScale*f));const k=mapScale/old;mapX=px-(px-mapX)*k;mapY=py-(py-mapY)*k;applyMapSize();}
   $('fitMap').onclick=()=>{if(dragInProgress||savingInProgress||placementMode)return;mapScale=1;mapInitialized=false;applyMapSize();};
@@ -2573,6 +2585,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
     $("view3d").style.display = use3d ? "block" : "none";
     $("expand3d").style.display = use3d && document.fullscreenEnabled ? "inline-block" : "none";
     if (use3d && !$("view3d").getAttribute("src")) $("view3d").src = "./3d/index.html?v=12-20261214";
+    $("vehicleSizeBar").style.display = use3d ? "none" : "flex";
     if (use3d) { mapWrapper.style.display = "none"; $("mapControls").style.display = "none"; }
     if (!use3d) applyMapSize();
     send3dCars();
@@ -2666,6 +2679,7 @@ main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:4px;
     const imageSrc = activeBranchId === 8 ? "./chemnitz_karte.png" : "./parking.png?v=3";
     if ($("parkingImage").getAttribute("src") !== imageSrc) $("parkingImage").src = imageSrc;
     $("mapControls").style.display = isMap ? "flex" : "none";
+    $("vehicleSizeBar").style.display = isMap && viewMode !== "3D" ? "flex" : "none";
     const active = cars.filter(car => (car.yard_status || "on_site") === "on_site" && branchOf(car) === activeBranchId);
     const parked = active.filter(car => car.position_x != null && car.position_y != null).length;
     $("countAll").textContent = carsLoaded ? active.length : "–";
