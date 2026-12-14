@@ -103,7 +103,7 @@ html,body{height:100%;overflow:hidden}body{display:flex;flex-direction:column;mi
 </script>
 </head>
 <body>
-<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V1.0 · Kennzeichenwechsel</small>
+<header><b>BESICO Manager</b><span>Parkplatz · Glauchau · 3D</span><small>V1.2 · Kartensteuerung</small>
 </header>
 <div id="toolbar">
 <button id="perspective">3D Ansicht</button>
@@ -137,10 +137,11 @@ try {
     host.prepend(r.domElement);
     const controls = new OrbitControls(camera, r.domElement);
     controls.enableDamping = true;
+    document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&['z','y'].includes(e.key.toLowerCase())&&!e.target.closest?.('input,textarea,select,[contenteditable=true]')){e.preventDefault();window.parent.postMessage({type:'BESICO_3D_UNDO',redo:e.key.toLowerCase()==='y'||e.shiftKey},location.origin);}});
     controls.mouseButtons.LEFT=T.MOUSE.PAN;
     controls.mouseButtons.RIGHT=T.MOUSE.ROTATE;
     controls.touches.ONE=T.TOUCH.PAN;
-    controls.touches.TWO=T.TOUCH.DOLLY_ROTATE;
+    controls.touches.TWO=T.TOUCH.DOLLY_PAN;
     controls.screenSpacePanning=true;
     controls.zoomToCursor=true;
     controls.maxPolarAngle = Math.PI / 2 - .06;
@@ -426,7 +427,7 @@ try {
             if(o.isMesh) {o.material=o.material.clone(); o.material.transparent=true; o.material.opacity=.28; o.material.depthWrite=false; o.userData.ownMaterial=true; o.castShadow=false;}
         });
         if (data.selected || data.found || data.kw) {
-            const border = new T.Mesh(new T.RingGeometry(2.6,2.92,32), new T.MeshBasicMaterial({color:data.kw==='done'?0x16a34a:data.kw==='open'?0xfacc15:data.selected?0x2563eb:0xfacc15,side:T.DoubleSide}));
+            const border = new T.Mesh(new T.RingGeometry(2.6,2.92,32), new T.MeshBasicMaterial({color:data.found?0xffdc00:data.kw==='done'?0x16a34a:data.kw==='open'?0xfacc15:data.selected?0x2563eb:0xfacc15,side:T.DoubleSide}));
             border.rotation.x = -Math.PI/2; border.position.y=.12; group.add(border); border.userData.selectionRing=true;
         }
     }
@@ -444,6 +445,7 @@ try {
             editable = photoReady && event.data.editable === true; printMode = event.data.printMode === true;
             if (operation || awaitingSave) queued = event.data; else replaceCars(event.data.cars,event.data.loaded);
         }
+        if (event.data?.type === 'BESICO_3D_FOCUS' && !operation && !awaitingSave) { const g=cars.find(g=>g.userData.id===event.data.id); if(g){ const p=g.position.clone().project(camera); if(Math.abs(p.x)>.75||Math.abs(p.y)>.75||p.z< -1||p.z>1){ const delta=g.position.clone().sub(controls.target); delta.y=0; camera.position.add(delta); controls.target.add(delta); controls.update(); } } }
         if (event.data?.type === 'BESICO_3D_RESULT') {
             awaitingSave=false; clearTimeout(saveTimer);
             document.getElementById('info').textContent=event.data.message;
